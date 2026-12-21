@@ -1,6 +1,6 @@
 # ChangeLog
 
-## Unreleased
+## 1.5.2
 
 - Reload the active file from the toolbar, Cmd/Ctrl+R, F5 or page reload while protecting unsaved drafts.
 - Let Preview use the full available pane width on wide screens.
