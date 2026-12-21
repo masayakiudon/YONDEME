@@ -303,7 +303,16 @@
 
     let mounted = true;
     let unlisten = () => {};
-    let restored = restoreWorkspace().then(() => { if (mounted) sessionReady = true; });
+    const restored = restoreWorkspace().then(async () => {
+      await tick();
+      if (!mounted) return;
+      sessionReady = true;
+      // A page reload restores the session first. Never prompt for access on startup.
+      const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+      if (navigation?.type === 'reload' && active && (active.target || active.fileSnapshot)) {
+        requestDocumentReload(false);
+      }
+    });
     const onHidden = () => { if (document.visibilityState === 'hidden') flushSession(); };
     document.addEventListener('visibilitychange', onHidden);
     window.addEventListener('pagehide', flushSession);
@@ -615,7 +624,7 @@
     return !refreshingId;
   }
 
-  function requestDocumentReload() {
+  function requestDocumentReload(interactive = true) {
     const snapshot = active;
     if (!snapshot || !readyToReload(snapshot)) return;
     reloadRequestId = '';
@@ -631,7 +640,17 @@
       return;
     }
     const target = snapshot.target;
-    void reloadCleanDocument(snapshot, () => readTarget(target));
+    return reloadCleanDocument(snapshot, async () => {
+      if (interactive && target.kind === 'browser') {
+        const handle = target.handle as FileSystemFileHandle & {
+          requestPermission?: (options: { mode: 'read' }) => Promise<PermissionState>;
+        };
+        if (handle.requestPermission && await handle.requestPermission({ mode: 'read' }) !== 'granted') {
+          throw new DOMException('Read access denied', 'NotAllowedError');
+        }
+      }
+      return readTarget(target);
+    });
   }
 
   function reloadFromPicker(input: HTMLInputElement) {
@@ -681,7 +700,9 @@
       imageFolderRevision++;
       if (active?.id === id) notice = changed ? '文書を更新しました。' : '文書はすでに最新です。';
     } catch {
-      if (active?.id === id) notice = '元のファイルを読み直せませんでした。場所や読み取り権限を確認し、開き直してください。';
+      if (active?.id === id) notice = snapshot.target?.kind === 'browser'
+        ? '元のファイルを読み取れません。更新ボタンでアクセスを許可するか、ファイルを開き直してください。'
+        : '元のファイルを読み直せませんでした。場所や読み取り権限を確認し、開き直してください。';
     } finally {
       if (refreshingId === id) refreshingId = null;
     }
@@ -948,6 +969,13 @@
       return;
     }
     if (modal?.kind === 'properties') return;
+    if (!modal && active && sessionReady && !event.shiftKey && !event.altKey &&
+        (event.key === 'F5' || ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'r')) &&
+        (active.target || active.fileSnapshot)) {
+      event.preventDefault();
+      if (!event.repeat) void requestDocumentReload();
+      return;
+    }
     searchShortcut(event);
     if (event.defaultPrevented) return;
     if (event.key === 'Escape' && saveMenuOpen) saveMenuOpen = false;
@@ -1900,6 +1928,14 @@
       </div>
       {#if active}
         <div class="save-control">
+          {#if active.target || active.fileSnapshot}
+            <button type="button" class="toolbar-icon" aria-label="文書を更新" title="文書を更新 (⌘/Ctrl+R, F5)"
+              disabled={!sessionReady || !!refreshingId} onclick={() => requestDocumentReload()}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/>
+              </svg>
+            </button>
+          {/if}
           <button type="button" class="toolbar-icon properties-toggle" aria-label="プロパティ" title="ファイルのプロパティ" onclick={() => active && showProperties(active.id)}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
               <circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>

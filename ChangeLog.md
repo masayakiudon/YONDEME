@@ -1,5 +1,10 @@
 # ChangeLog
 
+## Unreleased
+
+- Reload the active file from the toolbar, Cmd/Ctrl+R, F5 or page reload while protecting unsaved drafts.
+- Let Preview use the full available pane width on wide screens.
+
 ## 1.5.1 (Web / PWA)
 
 - Stop waiting for unresponsive browser translation APIs and show which stage failed. The Stop button also works while checking the model.
