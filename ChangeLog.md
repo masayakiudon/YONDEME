@@ -1,6 +1,6 @@
 # ChangeLog
 
-## Unreleased
+## 1.6.0
 
 - Display local SVG images in Markdown and honor escaped line breaks in Mermaid flowchart labels.
 - Check current access for restored files and offer a destination directly when saving requires one.
