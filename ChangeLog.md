@@ -1,6 +1,6 @@
 # ChangeLog
 
-## Unreleased
+## 1.8.0
 
 - Add line markers, subtitles, grid and legend options, numeric sequences and a range slider to Markdown Vega-Lite previews.
 
