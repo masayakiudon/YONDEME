@@ -239,6 +239,9 @@ class AndroidDocumentPlugin(private val activity: Activity) : Plugin(activity) {
       bytes.size >= at + seq.size && seq.indices.all { (bytes[it + at].toInt() and 0xff) == seq[it] }
     fun ascii(at: Int, s: String) = matches(at, *s.map { it.code }.toIntArray())
     val mime = when (name.substringAfterLast('.', "").lowercase(Locale.ROOT)) {
+      "svg" -> if (bytes.toString(Charsets.UTF_8).removePrefix("\uFEFF").trimStart().let {
+        it.startsWith("<svg") || (it.startsWith("<?xml") && it.contains("<svg"))
+      }) "image/svg+xml" else null
       "png" -> if (matches(0, 0x89, 80, 78, 71, 13, 10, 26, 10)) "image/png" else null
       "jpg", "jpeg" -> if (matches(0, 0xff, 0xd8, 0xff)) "image/jpeg" else null
       "gif" -> if (ascii(0, "GIF87a") || ascii(0, "GIF89a")) "image/gif" else null

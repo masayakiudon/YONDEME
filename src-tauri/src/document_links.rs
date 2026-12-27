@@ -93,6 +93,7 @@ fn authorized_source(app: &AppHandle, source: String) -> Result<(PathBuf, PathBu
 
 fn image_mime(path: &Path) -> Option<&'static str> {
     match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "svg" => Some("image/svg+xml"),
         "png" => Some("image/png"),
         "jpg" | "jpeg" => Some("image/jpeg"),
         "gif" => Some("image/gif"),
@@ -103,6 +104,10 @@ fn image_mime(path: &Path) -> Option<&'static str> {
 
 fn image_header_matches(mime: &str, bytes: &[u8]) -> bool {
     match mime {
+        "image/svg+xml" => std::str::from_utf8(bytes).is_ok_and(|text| {
+            let text = text.trim_start_matches('\u{feff}').trim_start();
+            text.starts_with("<svg") || text.starts_with("<?xml") && text.contains("<svg")
+        }),
         "image/png" => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
         "image/jpeg" => bytes.starts_with(b"\xff\xd8\xff"),
         "image/gif" => bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a"),
@@ -200,9 +205,11 @@ mod tests {
     }
 
     #[test]
-    fn recognizes_only_matching_raster_headers() {
+    fn recognizes_only_matching_image_headers() {
         assert_eq!(image_mime(Path::new("docs/screenshot.PNG")), Some("image/png"));
-        assert_eq!(image_mime(Path::new("docs/screenshot.svg")), None);
+        assert_eq!(image_mime(Path::new("docs/screenshot.svg")), Some("image/svg+xml"));
+        assert!(image_header_matches("image/svg+xml", b"<svg viewBox='0 0 20 20'></svg>"));
+        assert!(!image_header_matches("image/svg+xml", b"<html>"));
         assert!(image_header_matches("image/png", b"\x89PNG\r\n\x1a\n"));
         assert!(!image_header_matches("image/png", b"<svg>"));
         assert!(image_header_matches("image/webp", b"RIFF\0\0\0\0WEBP"));

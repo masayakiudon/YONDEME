@@ -23,3 +23,9 @@ test('rejects configuration, active blocks and diagrams outside the preview scop
     'graph LR\n' + 'x'.repeat(16_000),
   ]) assert.throws(() => validateMermaidSource(source));
 });
+
+test('escaped newlines are line breaks only inside flowchart node labels', () => {
+  assert.equal(validateMermaidSource('flowchart LR\n A[one\\ntwo] --> B[end]'), 'flowchart LR\n A[one<br/>two] --> B[end]');
+  const sequence = 'sequenceDiagram\n A->>B: one\\ntwo';
+  assert.equal(validateMermaidSource(sequence), sequence);
+});

@@ -733,20 +733,16 @@
       mode = 'preview';
       return;
     }
-    asCopy ||= snapshot.newFile === true;
+    if (!asCopy && !hasUnsaved(snapshot)) {
+      notice = '保存する変更はありません。';
+      return;
+    }
+    const original = snapshot.target;
+    asCopy ||= snapshot.newFile === true || !original;
     const picker = window as FilePickerWindow;
     if (asCopy && !isTauri() && !picker.showSaveFilePicker) {
       downloadName = snapshot.name;
       modal = { kind: 'download', id: snapshot.id };
-      return;
-    }
-
-    if (!asCopy && (!snapshot.target || (snapshot.target.kind === 'native' && !snapshot.target.writable))) {
-      notice = '元ファイルへの書き込み権限がありません。同じファイルを開き直すか、「名前をつけて保存」を選んでください。';
-      return;
-    }
-    if (!asCopy && !hasUnsaved(snapshot)) {
-      notice = '保存する変更はありません。';
       return;
     }
 
@@ -755,10 +751,27 @@
     try {
       let target = snapshot.target;
       let name = snapshot.name;
+      let suggestedPath = name;
+      // Never infer OS permissions from a persisted tab. Use the current file
+      // scope if available, otherwise let the user approve the destination.
+      if (!asCopy && original?.kind === 'native' && !original.writable) {
+        if (original.path.startsWith('content://')) {
+          asCopy = !(await describeNativeFile(original.path)).writable;
+        } else {
+          try {
+            const info = await stat(original.path);
+            asCopy = info.readonly || !info.isFile;
+          } catch {
+            asCopy = true;
+            if (!original.path.startsWith('file://')) suggestedPath = original.path;
+          }
+        }
+        if (!asCopy) target = { ...original, writable: true };
+      }
       if (asCopy) {
         if (isTauri()) {
           const extension = name.split('.').pop()?.toLowerCase() ?? 'txt';
-          const path = await save({ title: '名前をつけて保存', defaultPath: name,
+          const path = await save({ title: '名前をつけて保存', defaultPath: suggestedPath,
             filters: snapshot.newFile ? undefined : [{ name: 'Document', extensions: [extension] }] });
           if (!path) return;
           const info = await describeNativeFile(path, true);
@@ -770,7 +783,7 @@
           target = { kind: 'browser', handle };
         }
       }
-      if (!target) return;
+      if (!target || !documents.some(doc => doc.id === snapshot.id)) return;
       if (target.kind === 'browser' && !asCopy) {
         const handle = target.handle as FileSystemFileHandle & {
           requestPermission?: (options: { mode: 'readwrite' }) => Promise<PermissionState>;
@@ -794,8 +807,9 @@
       const encoded = encodeDraft(snapshot.draft);
       await writeTarget(target, encoded);
       documents = documents.map((doc) => doc.id === snapshot.id
-        ? { ...doc, name, target, newFile: undefined, draft: markSaved(doc.draft, snapshot.draft, encoded) }
+        ? { ...doc, name, target, newFile: undefined, fileSnapshot: undefined, draft: markSaved(doc.draft, snapshot.draft, encoded) }
         : doc);
+      flushSession();
       savedDocumentId = snapshot.id;
     } catch (error) {
       if (!wasCancelled(error)) {
@@ -1564,8 +1578,10 @@
           if (!live()) return;
           const reference = image.dataset.yomuImage ?? '';
           const parts = localImageParts(reference);
-          if (!parts) { image.title ||= 'PNG、JPEG、GIF、WebPの相対画像に対応しています。'; continue; }
-          if (!native && !browser) { image.title ||= '画像を表示するには、Markdownが入っているフォルダへのアクセスが必要です。'; continue; }
+          if (!parts) { image.title ||= 'PNG、JPEG、GIF、WebP、SVGの相対画像に対応しています。'; continue; }
+          const permissionHint = '画像を表示するには、Markdownが入っているフォルダへのアクセスが必要です。';
+          if (!native && !browser) { image.title ||= permissionHint; continue; }
+          if (image.title === permissionHint) image.removeAttribute('title');
           if (perPreview.has(reference)) { image.src = perPreview.get(reference)!; continue; }
           try {
             let blob: Blob;

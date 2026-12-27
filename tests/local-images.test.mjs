@@ -10,10 +10,11 @@ test('Markdown defers local image loading without changing HTTPS images or alt t
   assert.doesNotMatch(html, /src="docs\/images/);
 });
 
-test('only safe path components and raster formats reach the relative resolver', () => {
+test('only safe path components and supported formats reach the relative resolver', () => {
   assert.deepEqual(localImageParts('docs/images/%E7%94%BB%E5%83%8F.PNG'), ['docs','images','画像.PNG']);
   assert.deepEqual(localImageParts('../assets/demo.webp#fragment'), ['..','assets','demo.webp']);
-  for (const src of ['/tmp/a.png','file:///tmp/a.png','https://example.com/a.png','docs/a%2Fb.png','docs/a%00b.png','docs/a.svg']) assert.equal(localImageParts(src), undefined, src);
+  assert.deepEqual(localImageParts('figures/chart.SVG'), ['figures', 'chart.SVG']);
+  for (const src of ['/tmp/a.png','file:///tmp/a.png','https://example.com/a.png','docs/a%2Fb.png','docs/a%00b.png','docs/a.svgz']) assert.equal(localImageParts(src), undefined, src);
 });
 
 test('native image payload becomes a typed blob without a numeric IPC array', async () => {

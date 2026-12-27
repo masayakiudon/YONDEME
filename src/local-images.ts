@@ -1,7 +1,8 @@
+import { cleanSvg } from './clean-svg.ts';
 import { readUtf8 } from './web-files.ts';
 
-const rasterExtension = /\.(?:png|jpe?g|gif|webp)$/i;
-const allowedMime = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+const imageExtension = /\.(?:png|jpe?g|gif|webp|svg)$/i;
+const allowedMime = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml']);
 export const maxLocalImageBytes = 16 * 1024 * 1024;
 
 export function isRelativeImageReference(href: string) {
@@ -14,9 +15,16 @@ export function localImageParts(href: string): string[] | undefined {
     const parts = href.split(/[?#]/, 1)[0].split('/').map(decodeURIComponent).filter(part => part !== '.');
     if (!parts.length || parts.length > 128 ||
       parts.some(part => !part || /[\\/:\u0000-\u001f\u007f]/u.test(part)) ||
-      !rasterExtension.test(parts.at(-1) ?? '')) return;
+      !imageExtension.test(parts.at(-1) ?? '')) return;
     return parts;
   } catch { return; }
+}
+
+function svgImage(bytes: Uint8Array) {
+  const markup = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  if (!/^\s*(?:<\?xml[^>]*>\s*)?<svg[\s>]/.test(markup)) throw Error('SVG形式ではありません。');
+  const svg = cleanSvg(markup);
+  return new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml' });
 }
 
 export function nativeImageBlob(result: { mime: string; data: string }) {
@@ -25,6 +33,7 @@ export function nativeImageBlob(result: { mime: string; data: string }) {
   const binary = atob(result.data);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i);
+  if (result.mime === 'image/svg+xml') return svgImage(bytes);
   return new Blob([bytes], { type: result.mime });
 }
 
@@ -55,6 +64,7 @@ export async function imageFromFolder(root: FileSystemDirectoryHandle, parent: s
   for (const part of folder) directory = await directory.getDirectoryHandle(part);
   const file = await (await directory.getFileHandle(parts.at(-1)!)).getFile();
   if (file.size > maxLocalImageBytes) throw Error('画像が16 MBを超えています。');
+  if (/\.svg$/i.test(parts.at(-1)!)) return svgImage(new Uint8Array(await file.arrayBuffer()));
   const bytes = new Uint8Array(await file.slice(0, 12).arrayBuffer());
   const ascii = (from: number, to: number) => String.fromCharCode(...bytes.slice(from, to));
   const mime = bytes[0] === 0x89 && ascii(1, 8) === 'PNG\r\n\u001a\n' ? 'image/png'

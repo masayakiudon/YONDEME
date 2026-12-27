@@ -1,5 +1,10 @@
 # ChangeLog
 
+## Unreleased
+
+- Display local SVG images in Markdown and honor escaped line breaks in Mermaid flowchart labels.
+- Check current access for restored files and offer a destination directly when saving requires one.
+
 ## 1.5.2
 
 - Reload the active file from the toolbar, Cmd/Ctrl+R, F5 or page reload while protecting unsaved drafts.

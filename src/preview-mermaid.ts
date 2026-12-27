@@ -1,8 +1,6 @@
-import DOMPurify from 'dompurify';
+import { cleanSvg, maxSvg } from './clean-svg.ts';
 
 const maxText = 16_000;
-const maxSvg = 1_000_000;
-const svgNamespace = 'http://www.w3.org/2000/svg';
 
 // Only these bounded, self-contained diagram families are enabled initially.
 export function validateMermaidSource(input: string): string {
@@ -24,41 +22,13 @@ export function validateMermaidSource(input: string): string {
   if (/@\s*\{|<\/?[a-z!]|(?:^|[;\n])[ \t]*(?:click|links?|properties|details|style|classDef|linkStyle)\b\s/i.test(withoutLineBreaks)) {
     throw new Error('Mermaid preview does not support external content or custom styles');
   }
-  return source;
-}
-
-function isLocalCss(css: string): boolean {
-  if (/@(?!keyframes\s)|\\|\/\*/.test(css)) return false;
-  return [...css.matchAll(/url\(([^)]*)\)/gi)].every((match) =>
-    /^\s*(['"]?)#[\w.:-]+\1\s*$/.test(match[1]));
+  return /^(flowchart|graph)\b/.test(content)
+    ? source.replace(/\[[^\[\]\n]*\]/g, label => label.replace(/\\n/g, '<br/>'))
+    : source;
 }
 
 function sanitizeSvg(markup: string): string {
-  if (markup.length > maxSvg) throw new Error('Mermaid SVG exceeds the preview limits');
-  const fragment = DOMPurify.sanitize(markup, {
-    USE_PROFILES: { svg: true, svgFilters: true },
-    FORBID_TAGS: ['a', 'image', 'feImage', 'foreignObject', 'animate', 'animateMotion', 'animateTransform', 'set'],
-    RETURN_DOM_FRAGMENT: true,
-    ALLOW_DATA_ATTR: false
-  });
-  const svg = fragment?.firstElementChild;
-  if (!svg || svg.namespaceURI !== svgNamespace || svg.localName !== 'svg') {
-    throw new Error('Mermaid did not produce an SVG');
-  }
-  for (const element of [svg, ...svg.querySelectorAll('*')]) {
-    if (element.localName === 'style') {
-      if (!isLocalCss(element.textContent ?? '')) element.remove();
-      continue;
-    }
-    for (const { name, localName, value } of Array.from(element.attributes)) {
-      if (/^(?:href|src)$/i.test(localName) && !/^#[\w.:-]+$/.test(value)) {
-        element.removeAttribute(name);
-      } else if ((localName === 'style' || /url\s*\(/i.test(value)) && !isLocalCss(value)) {
-        element.removeAttribute(name);
-      }
-    }
-  }
-
+  const svg = cleanSvg(markup);
   // Mermaid defaults to percentage width. Give the SVG an intrinsic size so
   // Preview can scroll wide diagrams rather than squeezing their labels.
   const viewBox = svg.getAttribute('viewBox')?.trim().split(/[\s,]+/).map(Number);
