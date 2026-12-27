@@ -1,3 +1,4 @@
+import { formula } from './vega-formula.ts';
 import type { TopLevelSpec } from 'vega-lite';
 
 const MAX_SOURCE = 64 * 1024;
@@ -80,6 +81,17 @@ function parseMark(value: unknown) {
   if (typeof value === 'string' && MARKS.includes(value as Mark)) return value as Mark;
   if (value && typeof value === 'object') {
     const def = object(value, 'mark');
+    if (def.type === 'line') {
+      only(def, ['type', 'point', 'strokeWidth', 'color', 'interpolate'], 'line');
+      if (def.point !== undefined && typeof def.point !== 'boolean') fail('Unsupported point');
+      const strokeWidth = def.strokeWidth === undefined ? 2 : bounded(def.strokeWidth, 16, 'stroke width');
+      if (strokeWidth <= 0) fail('Unsupported stroke width');
+      if (def.color !== undefined && (typeof def.color !== 'string' || !/^#[a-f0-9]{6}$/i.test(def.color))) fail('Unsupported color');
+      if (def.interpolate !== undefined && def.interpolate !== 'monotone' && def.interpolate !== 'linear') fail('Unsupported interpolation');
+      return { type: 'line' as const, point: def.point === true, strokeWidth,
+        ...(typeof def.color === 'string' ? { color: def.color } : {}),
+        interpolate: def.interpolate === 'monotone' ? 'monotone' as const : 'linear' as const };
+    }
     only(def, ['type', 'cornerRadiusTopLeft', 'cornerRadiusTopRight'], 'mark');
     if (def.type === 'bar') {
       const radius = (v: unknown) => {
@@ -96,22 +108,42 @@ function parseMark(value: unknown) {
 
 function channelOptions(key: Channel, def: Obj, type: DataType) {
   const options: {
-    axis?: { title?: string | null; labelAngle?: number };
-    legend?: { title?: string | null };
+    axis?: { title?: string | null; labelAngle?: number; grid?: boolean; gridDash?: number[]; values?: number[] };
+    legend?: { orient?: 'top' | 'bottom' | 'left' | 'right'; title?: string | null };
     scale?: { domain: number[] } | { range: string[] } | { type: 'utc' };
   } = {};
   if (type === 'temporal') options.scale = { type: 'utc' };
   if (def.axis !== undefined) {
     const axis = object(def.axis, 'axis');
-    only(axis, ['title', 'labelAngle'], 'axis');
+    only(axis, ['title', 'labelAngle', 'grid', 'gridDash', 'values'], 'axis');
     options.axis = {};
     if (axis.title !== undefined) options.axis.title = axis.title === null ? null : label(axis.title, 'Axis title');
+    if (axis.grid !== undefined) {
+      if (typeof axis.grid !== 'boolean') fail('Unsupported grid');
+      options.axis.grid = axis.grid;
+    }
+    if (axis.gridDash !== undefined) {
+      if (!Array.isArray(axis.gridDash) || axis.gridDash.length !== 2) fail('Unsupported grid dash');
+      options.axis.gridDash = axis.gridDash.map(v => {
+        if (bounded(v, 100, 'grid dash') <= 0) fail('Unsupported grid dash');
+        return Number(v);
+      });
+    }
+    if (axis.values !== undefined) {
+      if (!Array.isArray(axis.values) || axis.values.length > 64) fail('Unsupported ticks');
+      options.axis.values = axis.values.map(v => bounded(v, 1e12, 'tick'));
+    }
     if (axis.labelAngle !== undefined) options.axis.labelAngle = bounded(axis.labelAngle, 360, 'label angle');
   }
   if (def.legend !== undefined) {
     const legend = object(def.legend, 'legend');
-    only(legend, ['title'], 'legend');
+    only(legend, ['title', 'orient'], 'legend');
     options.legend = {};
+    const side = legend.orient;
+    if (side !== undefined) {
+      if (side !== 'top' && side !== 'bottom' && side !== 'left' && side !== 'right') fail('Unsupported legend position');
+      options.legend.orient = side;
+    }
     if (legend.title !== undefined) options.legend.title = legend.title === null ? null : label(legend.title, 'Legend title');
   }
   if (def.scale !== undefined) {
@@ -134,7 +166,56 @@ function channelOptions(key: Channel, def: Obj, type: DataType) {
   return options;
 }
 
-export function parseVegaLite(source: string): TopLevelSpec {
+export type Slider = { name: string; caption: string; min: number; max: number; step: number; value: number };
+
+function sequenceRows(spec: Obj, data: Obj, override?: number, onSlider?: (slider: Slider) => void) {
+  only(data, ['sequence'], 'data');
+  const seq = object(data.sequence, 'sequence');
+  only(seq, ['start', 'stop', 'step', 'as'], 'sequence');
+  const start = bounded(seq.start, 1e9, 'start'), stop = bounded(seq.stop, 1e9, 'stop');
+  const step = seq.step === undefined ? 1 : bounded(seq.step, 1e9, 'step');
+  const count = Math.ceil((stop - start) / step);
+  if (!(step > 0 && count > 0 && count <= MAX_ROWS)) fail('Unsupported sequence size');
+  const field = seq.as === undefined ? 'data' : label(seq.as, 'Sequence field');
+  if (!Array.isArray(spec.transform) || spec.transform.length !== 1) fail('Expected one calculate transform');
+  const t = object(spec.transform[0], 'transform');
+  only(t, ['calculate', 'as'], 'transform');
+  const output = label(t.as, 'Output field');
+  if (field === output || typeof t.calculate !== 'string') fail('Unsupported formula');
+  let slider: Slider | undefined;
+  if (spec.params !== undefined) {
+    if (!Array.isArray(spec.params) || spec.params.length !== 1) fail('Unsupported parameters');
+    const p = object(spec.params[0], 'parameter');
+    only(p, ['name', 'value', 'bind'], 'parameter');
+    const name = label(p.name, 'Parameter');
+    const bind = object(p.bind, 'bind');
+    only(bind, ['input', 'name', 'min', 'max', 'step'], 'bind');
+    const min = bounded(bind.min, 1e9, 'minimum'), max = bounded(bind.max, 1e9, 'maximum');
+    const step = bounded(bind.step, 1e9, 'slider step');
+    const value = bounded(override ?? p.value, 1e9, 'slider value');
+    if (!/^[a-zA-Z_]\w*$/.test(name) || bind.input !== 'range' || min >= max || step <= 0 ||
+        step > max - min || value < min || value > max) fail('Unsupported slider');
+    slider = { name, caption: bind.name === undefined ? name : label(bind.name, 'Slider label'), min, max, step, value };
+  }
+  const calculate = formula(t.calculate, field, slider);
+  if (slider) onSlider?.(slider);
+  return Array.from({ length: count }, (_, i) => {
+    const x = start + step * i, y = calculate(x);
+    return { [field]: x, [output]: Number.isFinite(y) ? y : null };
+  });
+}
+
+function chartTitle(value: unknown) {
+  if (typeof value === 'string') return label(value, 'Title');
+  const title = object(value, 'title');
+  only(title, ['text', 'subtitle', 'anchor'], 'title');
+  const anchor = title.anchor;
+  if (anchor !== undefined && anchor !== 'start' && anchor !== 'middle' && anchor !== 'end') fail('Unsupported anchor');
+  return { text: label(title.text, 'Title'), anchor: anchor as 'start' | 'middle' | 'end' | undefined,
+    ...(title.subtitle === undefined ? {} : { subtitle: label(title.subtitle, 'Subtitle') }) };
+}
+
+export function parseVegaLite(source: string, override?: number, onSlider?: (slider: Slider) => void): TopLevelSpec {
   if (source.length > MAX_SOURCE) fail('Vega-Lite JSON exceeds 64 KiB.');
   let parsed: unknown;
   try {
@@ -143,7 +224,7 @@ export function parseVegaLite(source: string): TopLevelSpec {
     fail('Invalid Vega-Lite JSON.');
   }
   const spec = object(parsed, 'Vega-Lite specification');
-  only(spec, ['$schema', 'description', 'title', 'width', 'height', 'data', 'mark', 'encoding'],
+  only(spec, ['$schema', 'description', 'title', 'width', 'height', 'data', 'mark', 'encoding', 'params', 'transform'],
     'Vega-Lite specification');
   if (spec.$schema !== undefined && (typeof spec.$schema !== 'string' ||
       !/^https:\/\/vega\.github\.io\/schema\/vega-lite\/v[56](?:\.\d+){0,2}\.json$/.test(spec.$schema))) {
@@ -153,7 +234,12 @@ export function parseVegaLite(source: string): TopLevelSpec {
   const mark = parseMark(spec.mark);
 
   const data = object(spec.data, 'data');
-  only(data, ['values'], 'data');
+  if (data.sequence !== undefined) {
+    data.values = sequenceRows(spec, data, override, onSlider);
+  } else {
+    only(data, ['values'], 'data');
+    if (spec.params !== undefined || spec.transform !== undefined) fail('Unsupported inline transformation');
+  }
   if (!Array.isArray(data.values) || data.values.length === 0 || data.values.length > MAX_ROWS) {
     fail(`data.values must have 1 to ${MAX_ROWS} inline rows.`);
   }
@@ -218,13 +304,13 @@ export function parseVegaLite(source: string): TopLevelSpec {
     mark,
     encoding: fields,
     background: '#ffffff',
-    ...(spec.title !== undefined ? { title: label(spec.title, 'Title') } : {}),
+    ...(spec.title !== undefined ? { title: chartTitle(spec.title) } : {}),
     ...(spec.description !== undefined ? { description: label(spec.description, 'Description') } : {})
   };
 }
 
-export async function renderVegaLite(source: string): Promise<string> {
-  const spec = parseVegaLite(source);
+export async function renderVegaLite(source: string, override?: number, onSlider?: (slider: Slider) => void): Promise<string> {
+  const spec = parseVegaLite(source, override, onSlider);
   const [{ compile }, vega, { expressionInterpreter }] = await Promise.all([
     import('vega-lite'),
     import('vega'),

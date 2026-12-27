@@ -1,9 +1,10 @@
+import type { Slider } from './preview-vega-lite.ts';
 import type MarkdownIt from 'markdown-it';
 
 const formats = {
   mermaid: { label: 'Mermaid', render: (source: string) => import('./preview-mermaid.ts').then((m) => m.renderMermaid(source)) },
   wavedrom: { label: 'WaveDrom', render: (source: string) => import('./preview-wavedrom.ts').then((m) => m.renderWaveDrom(source)) },
-  'vega-lite': { label: 'Vega-Lite', render: (source: string) => import('./preview-vega-lite.ts').then((m) => m.renderVegaLite(source)) },
+  'vega-lite': { label: 'Vega-Lite', render: (source: string, value?: number, onSlider?: (slider: Slider) => void) => import('./preview-vega-lite.ts').then((m) => m.renderVegaLite(source, value, onSlider)) },
 };
 
 function isFormat(value: string): value is keyof typeof formats {
@@ -52,6 +53,7 @@ async function svgImage(figure: HTMLElement, label: string, svg: string, signal:
   if (width) image.width = width;
   const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
   const revoke = () => URL.revokeObjectURL(url);
+  if (signal.aborted) { revoke(); throw Error('Aborted'); }
   signal.addEventListener('abort', revoke, { once: true });
   image.src = url;
   try {
@@ -61,7 +63,60 @@ async function svgImage(figure: HTMLElement, label: string, svg: string, signal:
     revoke();
     throw error;
   }
+  releases.set(image, () => {
+    signal.removeEventListener('abort', revoke);
+    revoke();
+  });
   return image;
+}
+
+const releases = new WeakMap<HTMLImageElement, () => void>();
+
+function addSlider(figure: HTMLElement, image: HTMLImageElement, source: string, slider: Slider, signal: AbortSignal) {
+  const doc = figure.ownerDocument;
+  const label = doc.createElement('label');
+  label.className = 'yomu-chart-slider';
+  const input = doc.createElement('input');
+  const output = doc.createElement('output');
+  input.type = 'range';
+  input.min = String(slider.min);
+  input.max = String(slider.max);
+  input.step = String(slider.step);
+  input.value = String(slider.value);
+  input.setAttribute('aria-label', slider.caption);
+  output.value = input.value;
+  label.append(slider.caption, input, output);
+  figure.append(label);
+
+  // Coalesce changes during rendering and never replace a newer frame with an older one.
+  let busy = false;
+  let pending = false;
+  async function update() {
+    pending = true;
+    output.value = input.value;
+    if (busy) return;
+    busy = true;
+    try {
+      while (pending && !signal.aborted && figure.isConnected) {
+        pending = false;
+        const svg = await formats['vega-lite'].render(source, input.valueAsNumber);
+        if (pending || signal.aborted) continue;
+        const next = await svgImage(figure, 'Vega-Lite', svg, signal);
+        if (pending || signal.aborted || !image.isConnected) {
+          releases.get(next)?.();
+          continue;
+        }
+        image.replaceWith(next);
+        releases.get(image)?.();
+        image = next;
+      }
+    } catch {
+      if (!signal.aborted) output.value = '描画不可';
+    } finally {
+      busy = false;
+    }
+  }
+  input.addEventListener('input', update, { signal });
 }
 
 let rendering: Promise<void> = Promise.resolve();
@@ -89,7 +144,8 @@ export function hydratePreviewDiagrams(root: HTMLElement, signal: AbortSignal, o
       count++;
       remaining -= source.length;
       try {
-        const svg = await render(source);
+        let slider: Slider | undefined;
+        const svg = await render(source, undefined, value => { slider = value; });
         if (signal.aborted || !root.contains(figure)) break;
         const image = await svgImage(figure, label, svg, signal);
         if (signal.aborted || !root.contains(figure)) break;
@@ -100,6 +156,7 @@ export function hydratePreviewDiagrams(root: HTMLElement, signal: AbortSignal, o
         scroll.setAttribute('aria-label', image.alt);
         scroll.append(image);
         figure.prepend(scroll);
+        if (slider) addSlider(figure, image, source, slider, signal);
         if (code.parentElement) code.parentElement.hidden = true;
         figure.dataset.yomuDiagramState = 'rendered';
         onRendered();

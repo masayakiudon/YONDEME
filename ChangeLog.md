@@ -1,5 +1,9 @@
 # ChangeLog
 
+## Unreleased
+
+- Add line markers, subtitles, grid and legend options, numeric sequences and a range slider to Markdown Vega-Lite previews.
+
 ## 1.7.0
 
 - Render grouped bars, axis labels, domains, palettes and rounded top corners in Markdown Vega-Lite blocks.

@@ -84,3 +84,41 @@ test('grouped bars preserve domains, axis labels and palette', async () => {
     { y: { ...base.encoding.y, scale: { domain: [0, { signal: 'x' }] } } }
   ]) assert.throws(() => parseVegaLite(JSON.stringify({ ...spec, encoding: { ...spec.encoding, ...override } })));
 });
+
+test('example charts show 15 markers and update the Color Dodge curve at its boundaries', async () => {
+  const { readFileSync } = await import('node:fs');
+  const examples = readFileSync(new URL('../docs/vega-lite-examples.md', import.meta.url), 'utf8');
+  const [lines, curve] = [...examples.matchAll(/```vega-lite\n([\s\S]+?)\n```/gi)].map(m => m[1]);
+  const svg = await renderVegaLite(lines);
+  assert.equal(svg.match(/aria-roledescription="point"/g)?.length, 15);
+  assert.match(svg, /2048×2048/);
+  assert.match(svg, /stroke-dasharray="2,4"/);
+  const rows = parseVegaLite(curve).data.values;
+  assert.equal(rows.length, 201);
+  assert.equal(rows[0].yomu_y, 0.02);
+  assert.ok(Math.abs(rows[196].yomu_y - 1) < 1e-10);
+  assert.equal(rows.at(-1).yomu_y, 1);
+  assert.ok(parseVegaLite(curve, 0).data.values.every(row => row.yomu_y === 0));
+  assert.ok(parseVegaLite(curve, 1).data.values.every(row => row.yomu_y === 1));
+  assert.match(await renderVegaLite(curve, 0.75), /result: 0.75/);
+});
+
+test('sequence calculations accept only bounded numeric operations and the declared variable', () => {
+  const spec = {
+    data: { sequence: { start: 0, stop: 3, as: 'x' } },
+    mark: { type: 'line', point: true },
+    encoding: { x: { field: 'x', type: 'quantitative' }, y: { field: 'y', type: 'quantitative' } }
+  };
+  const compile = (calculate, extra = {}) => parseVegaLite(JSON.stringify({
+    ...spec, transform: [{ calculate, as: 'y' }], ...extra
+  }));
+  assert.deepEqual(compile('pow(datum.x,2)').data.values.map(row => row.yomu_y), [0, 1, 4]);
+  for (const expr of ['datum.other', 'datum.x.constructor', 'window.alert(1)', 'random()', 'datum[x]', 'sqrt(1,2)']) {
+    assert.throws(() => compile(expr));
+  }
+  for (const step of [0, -1, 0.0001]) {
+    assert.throws(() => compile('datum.x', { data: { sequence: { ...spec.data.sequence, step } } }));
+  }
+  assert.throws(() => compile('datum.x', { mark: { type: 'line', color: 'url(https://example.org)' } }));
+  assert.throws(() => compile('datum.x', { params: [{ name: 'a', value: 0, bind: { input: 'range', min: 0, max: 1, step: 0 } }] }));
+});
