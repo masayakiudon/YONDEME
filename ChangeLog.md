@@ -1,5 +1,10 @@
 # ChangeLog
 
+## 1.7.0
+
+- Render grouped bars, axis labels, domains, palettes and rounded top corners in Markdown Vega-Lite blocks.
+- Rename the macOS bundle to YONDEME.app while keeping its existing identifier.
+
 ## 1.6.0
 
 - Display local SVG images in Markdown and honor escaped line breaks in Mermaid flowchart labels.

@@ -10,7 +10,7 @@ type Mark = (typeof MARKS)[number];
 type DataType = (typeof TYPES)[number];
 type Obj = Record<string, unknown>;
 type Cell = number | string | null;
-type Channel = 'x' | 'y' | 'color';
+type Channel = 'x' | 'y' | 'color' | 'xOffset';
 
 function fail(message: string): never {
   throw new Error(message);
@@ -69,6 +69,71 @@ function cell(value: unknown, type: DataType): Cell {
   return label(value, 'Category');
 }
 
+function bounded(value: unknown, limit: number, context: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > limit) {
+    fail('Unsupported ' + context);
+  }
+  return value;
+}
+
+function parseMark(value: unknown) {
+  if (typeof value === 'string' && MARKS.includes(value as Mark)) return value as Mark;
+  if (value && typeof value === 'object') {
+    const def = object(value, 'mark');
+    only(def, ['type', 'cornerRadiusTopLeft', 'cornerRadiusTopRight'], 'mark');
+    if (def.type === 'bar') {
+      const radius = (v: unknown) => {
+        const n = v === undefined ? 0 : bounded(v, 64, 'corner radius');
+        if (n < 0) fail('Unsupported corner radius');
+        return n;
+      };
+      return { type: 'bar' as const, cornerRadiusTopLeft: radius(def.cornerRadiusTopLeft),
+        cornerRadiusTopRight: radius(def.cornerRadiusTopRight) };
+    }
+  }
+  fail('Supported Vega-Lite marks: bar, line, point, area.');
+}
+
+function channelOptions(key: Channel, def: Obj, type: DataType) {
+  const options: {
+    axis?: { title?: string | null; labelAngle?: number };
+    legend?: { title?: string | null };
+    scale?: { domain: number[] } | { range: string[] } | { type: 'utc' };
+  } = {};
+  if (type === 'temporal') options.scale = { type: 'utc' };
+  if (def.axis !== undefined) {
+    const axis = object(def.axis, 'axis');
+    only(axis, ['title', 'labelAngle'], 'axis');
+    options.axis = {};
+    if (axis.title !== undefined) options.axis.title = axis.title === null ? null : label(axis.title, 'Axis title');
+    if (axis.labelAngle !== undefined) options.axis.labelAngle = bounded(axis.labelAngle, 360, 'label angle');
+  }
+  if (def.legend !== undefined) {
+    const legend = object(def.legend, 'legend');
+    only(legend, ['title'], 'legend');
+    options.legend = {};
+    if (legend.title !== undefined) options.legend.title = legend.title === null ? null : label(legend.title, 'Legend title');
+  }
+  if (def.scale !== undefined) {
+    const scale = object(def.scale, 'scale');
+    if (key === 'color') {
+      only(scale, ['range'], 'color scale');
+      if (!Array.isArray(scale.range) || !scale.range.length || scale.range.length > 64) fail('Unsupported palette');
+      options.scale = { range: scale.range.map(color => {
+        if (typeof color !== 'string' || !/^#[a-f0-9]{6}$/i.test(color)) fail('Unsupported color');
+        return color;
+      }) };
+    } else {
+      only(scale, ['domain'], 'scale');
+      if (type !== 'quantitative' || !Array.isArray(scale.domain) || scale.domain.length !== 2) fail('Unsupported domain');
+      const domain = scale.domain.map(n => bounded(n, 1e12, 'domain'));
+      if (domain[0] >= domain[1]) fail('Unsupported domain order');
+      options.scale = { domain };
+    }
+  }
+  return options;
+}
+
 export function parseVegaLite(source: string): TopLevelSpec {
   if (source.length > MAX_SOURCE) fail('Vega-Lite JSON exceeds 64 KiB.');
   let parsed: unknown;
@@ -85,10 +150,7 @@ export function parseVegaLite(source: string): TopLevelSpec {
     fail('Unsupported Vega-Lite schema. The schema address is never fetched.');
   }
 
-  const mark = spec.mark;
-  if (typeof mark !== 'string' || !MARKS.includes(mark as Mark)) {
-    fail('Supported Vega-Lite marks: bar, line, point, area.');
-  }
+  const mark = parseMark(spec.mark);
 
   const data = object(spec.data, 'data');
   only(data, ['values'], 'data');
@@ -97,22 +159,23 @@ export function parseVegaLite(source: string): TopLevelSpec {
   }
 
   const encoding = object(spec.encoding, 'encoding');
-  only(encoding, ['x', 'y', 'color'], 'encoding');
-  const columns = (['x', 'y', 'color'] as const).flatMap((key) => {
-    if (key === 'color' && encoding.color === undefined) return [];
+  only(encoding, ['x', 'y', 'color', 'xOffset', 'tooltip'], 'encoding');
+  const columns = (['x', 'y', 'color', 'xOffset'] as const).flatMap((key) => {
+    if ((key === 'color' || key === 'xOffset') && encoding[key] === undefined) return [];
     const def = object(encoding[key], 'encoding.' + key);
-    only(def, ['field', 'type', 'title'], 'encoding.' + key);
+    only(def, ['field', 'type', 'title', ...(key === 'color' ? ['scale', 'legend']
+      : key === 'xOffset' ? [] : ['axis', 'scale'])], 'encoding.' + key);
     const field = label(def.field, 'Field name');
     if (!field) fail('Field name must not be empty.');
-    const type = def.type;
+    const type = key === 'xOffset' && def.type === undefined ? 'nominal' : def.type;
     if (typeof type !== 'string' || !TYPES.includes(type as DataType)) {
       fail('Supported field types: quantitative, nominal, ordinal, temporal.');
     }
-    if (key === 'color' && type !== 'nominal' && type !== 'ordinal') {
-      fail('Color groups must be nominal or ordinal.');
+    if ((key === 'color' || key === 'xOffset') && type !== 'nominal' && type !== 'ordinal') {
+      fail('Groups must be nominal or ordinal.');
     }
     const title = def.title === undefined ? field : label(def.title, 'Field title');
-    return [{ key, field, type: type as DataType, title }];
+    return [{ key, field, type: type as DataType, title, options: channelOptions(key, def, type as DataType) }];
   });
 
   // Never forward user properties or field expressions to the compiler. Fixed internal
@@ -126,9 +189,18 @@ export function parseVegaLite(source: string): TopLevelSpec {
     return converted;
   });
 
-  const fields: Partial<Record<Channel, { field: string; type: DataType; title: string;
-    scale?: { type: 'utc' } }>> = {};
-  for (const { key, type, title } of columns) {
+  // The preview is a static image. Accept field-only tooltip metadata without running it.
+  if (encoding.tooltip !== undefined) {
+    if (!Array.isArray(encoding.tooltip) || encoding.tooltip.length > 32) fail('Unsupported tooltip');
+    for (const item of encoding.tooltip) {
+      const tip = object(item, 'tooltip');
+      only(tip, ['field'], 'tooltip');
+      label(tip.field, 'Tooltip field');
+    }
+  }
+  const fields: Partial<Record<Channel, { field: string; type: DataType; title: string }
+    & ReturnType<typeof channelOptions>>> = {};
+  for (const { key, type, title, options } of columns) {
     if (!values.some((row) => row['yomu_' + key] !== null)) {
       fail('Each encoded field must have at least one non-null value.');
     }
@@ -136,14 +208,14 @@ export function parseVegaLite(source: string): TopLevelSpec {
       field: 'yomu_' + key,
       type,
       title,
-      ...(type === 'temporal' ? { scale: { type: 'utc' } } : {})
+      ...options
     };
   }
   return {
     data: { values },
     width: dimension(spec.width, 420),
     height: dimension(spec.height, 230),
-    mark: mark as Mark,
+    mark,
     encoding: fields,
     background: '#ffffff',
     ...(spec.title !== undefined ? { title: label(spec.title, 'Title') } : {}),

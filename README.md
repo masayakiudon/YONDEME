@@ -1,6 +1,6 @@
 # YONDEME.md
 
-旧称は Yomu です。
+旧称は Yomu です。Mac版のアプリ名は `YONDEME.app` です。
 
 端末にある文書を、軽快に読むための Markdown ビューアです。Markdown・TXT・JSON・CSV・TSV を開けます。
 

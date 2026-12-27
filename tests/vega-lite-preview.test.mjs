@@ -58,3 +58,29 @@ test('rejects excessive data, invalid dimensions, and malformed calendar dates',
     ...base, data: { values: [{ 日付: '2026-02-29' }] }
   })), /calendar date/);
 });
+
+test('grouped bars preserve domains, axis labels and palette', async () => {
+  const spec = {
+    ...base, mark: { type: 'bar', cornerRadiusTopLeft: 2, cornerRadiusTopRight: 2 },
+    encoding: {
+      x: { field: '日付', type: 'nominal', axis: { title: null, labelAngle: -28 } },
+      xOffset: { field: '種別' },
+      y: { ...base.encoding.y, axis: { title: '金額' }, scale: { domain: [0, 100] } },
+      color: { ...base.encoding.color, scale: { range: ['#123456', '#abcdef'] }, legend: { title: null } },
+      tooltip: [{ field: '日付' }, { field: '種別' }]
+    }
+  };
+  const parsed = parseVegaLite(JSON.stringify(spec));
+  assert.deepEqual(parsed.encoding.y.scale.domain, [0, 100]);
+  assert.equal(parsed.encoding.xOffset.type, 'nominal');
+  const svg = await renderVegaLite(JSON.stringify(spec));
+  assert.match(svg, /金額/);
+  assert.match(svg, /#123456/);
+  assert.match(svg, /#abcdef/);
+  for (const override of [
+    { xOffset: { field: '種別', expr: '1' } },
+    { tooltip: [{ field: '日付', signal: 'x' }] },
+    { color: { ...base.encoding.color, scale: { range: ['url(https://example.org)'] } } },
+    { y: { ...base.encoding.y, scale: { domain: [0, { signal: 'x' }] } } }
+  ]) assert.throws(() => parseVegaLite(JSON.stringify({ ...spec, encoding: { ...spec.encoding, ...override } })));
+});
