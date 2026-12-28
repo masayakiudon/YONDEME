@@ -2,7 +2,7 @@
 
 ## 1.8.2
 
-- Restore desktop file access for reopened tabs so Reload works after restarting the app.
+- Restore desktop file access for reopened tabs so Reload works after restarting the app. Confirm the original path without reopening the file picker for older tabs.
 
 ## 1.8.1
 

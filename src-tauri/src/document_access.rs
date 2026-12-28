@@ -46,6 +46,40 @@ pub async fn sync_document_access(app: tauri::AppHandle, paths: Vec<PathBuf>, re
     }).await.map_err(|e| e.to_string())?
 }
 
+// Confirm the actual native path, never a webview-provided display name.
+#[cfg(desktop)]
+#[tauri::command]
+pub async fn confirm_document_reload(app: tauri::AppHandle, path: PathBuf) -> Result<bool, String> {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+    use tauri_plugin_fs::FsExt;
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let file = super::desktop_document_path(&path).ok_or("Document unavailable")?;
+        let scope = app.fs_scope();
+        let label = file.to_str().ok_or("Invalid document path")?;
+        if scope.is_forbidden(&file) || label.chars().any(char::is_control) {
+            return Err("Document unavailable".to_string());
+        }
+        if !app.dialog()
+            .message(format!("もう一度ファイルを読みますか？\n\n{label}"))
+            .title("YONDEME.md")
+            .buttons(MessageDialogButtons::OkCancelCustom("はい".into(), "いいえ".into()))
+            .blocking_show()
+        {
+            return Ok(false);
+        }
+        if super::desktop_document_path(&path).as_ref() != Some(&file) || scope.is_forbidden(&file) {
+            return Err("Document changed".to_string());
+        }
+        scope.allow_file(&file).map_err(|e| e.to_string())?;
+        Ok(true)
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[cfg(mobile)]
+#[tauri::command]
+pub fn confirm_document_reload() {}
+
 // Mobile document providers manage their own grants.
 #[cfg(mobile)]
 #[tauri::command]

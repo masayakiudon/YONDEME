@@ -671,20 +671,26 @@
         try {
           bytes = await readFile(target.path);
         } catch {
-          // Older installations have no native grant record. Let the picker
-          // authorize only the original path, never a same-named replacement.
           if (active !== snapshot || previewEdit?.id === snapshot.id || savingId === snapshot.id) return;
-          const selected = await open({
-            title: '読み取りを許可する元ファイルを選択',
-            defaultPath: nativeIdentity(target.path), multiple: false, directory: false,
-            filters: [{ name: 'Documents', extensions: documentExtensions }]
-          });
-          if (!selected || Array.isArray(selected)) return;
-          if (nativeIdentity(selected) !== nativeIdentity(target.path)) {
-            if (active === snapshot) notice = '別のファイルが選択されたため、更新を取り消しました。';
-            return;
+          const path = nativeIdentity(target.path);
+          const confirmed = await invoke<boolean | null>('confirm_document_reload', { path });
+          if (confirmed === null) {
+            // Mobile file providers may still require a fresh picker grant.
+            const selected = await open({
+              title: '読み取りを許可する元ファイルを選択',
+              defaultPath: nativeIdentity(target.path), multiple: false, directory: false,
+              filters: [{ name: 'Documents', extensions: documentExtensions }]
+            });
+            if (!selected || Array.isArray(selected)) return;
+            if (nativeIdentity(selected) !== nativeIdentity(target.path)) {
+              if (active === snapshot) notice = '別のファイルが選択されたため、更新を取り消しました。';
+              return;
+            }
+            bytes = await readFile(selected);
+          } else {
+            if (!confirmed) return;
+            bytes = await readFile(path);
           }
-          bytes = await readFile(selected);
           await syncDocumentAccess(documents);
         }
         return decodeUtf8(bytes);
