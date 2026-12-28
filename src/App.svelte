@@ -257,6 +257,17 @@
     if (sessionReady) persistSession(sessionOf(documents, activeId, mode, previewEdit));
   }
 
+  // Serialize tab-list changes so a late write cannot reintroduce a closed tab.
+  let accessQueue = Promise.resolve();
+  function syncDocumentAccess(tabs: Document[], restore = false) {
+    if (!isTauri()) return;
+    const paths = tabs.flatMap(doc => doc.target?.kind === 'native' &&
+      !doc.target.path.startsWith('content://') ? [nativeIdentity(doc.target.path)] : []);
+    accessQueue = accessQueue.then(() => invoke<void>('sync_document_access', { paths, restore }))
+      .catch(() => { notice = 'ファイルのアクセス許可を保持できませんでした。次回の更新時に再選択が必要な場合があります。'; });
+    return accessQueue;
+  }
+
   async function restoreWorkspace() {
     try {
       const saved = await loadSession();
@@ -269,6 +280,8 @@
           return { ...doc, target: { ...doc.target, writable: info.writable } };
         }));
       }
+      // Reestablish the native file scope before the first image load or Reload.
+      await syncDocumentAccess(restored, true);
       documents = restored;
       documentIdSequence = restored.reduce((max, doc) => Math.max(max, Number(doc.id.split('-').at(-1)) || 0), 0);
       activeId = restored.some((doc) => doc.id === saved.activeId) ? saved.activeId : restored[0]?.id ?? '';
@@ -543,6 +556,10 @@
       }
       opened++;
     }
+    if (opened && isTauri()) {
+      flushSession();
+      await syncDocumentAccess(documents);
+    }
     if (!opened && files.length) notice = '対応しているのは ' + acceptedExtensions.join('、') + ' です';
   }
 
@@ -649,6 +666,29 @@
           throw new DOMException('Read access denied', 'NotAllowedError');
         }
       }
+      if (interactive && target.kind === 'native' && !target.path.startsWith('content://')) {
+        let bytes: Awaited<ReturnType<typeof readFile>>;
+        try {
+          bytes = await readFile(target.path);
+        } catch {
+          // Older installations have no native grant record. Let the picker
+          // authorize only the original path, never a same-named replacement.
+          if (active !== snapshot || previewEdit?.id === snapshot.id || savingId === snapshot.id) return;
+          const selected = await open({
+            title: '読み取りを許可する元ファイルを選択',
+            defaultPath: nativeIdentity(target.path), multiple: false, directory: false,
+            filters: [{ name: 'Documents', extensions: documentExtensions }]
+          });
+          if (!selected || Array.isArray(selected)) return;
+          if (nativeIdentity(selected) !== nativeIdentity(target.path)) {
+            if (active === snapshot) notice = '別のファイルが選択されたため、更新を取り消しました。';
+            return;
+          }
+          bytes = await readFile(selected);
+          await syncDocumentAccess(documents);
+        }
+        return decodeUtf8(bytes);
+      }
       return readTarget(target);
     });
   }
@@ -666,12 +706,13 @@
     void reloadCleanDocument(snapshot, () => readUtf8(file), browserMetadata(file));
   }
 
-  async function reloadCleanDocument(snapshot: Document, read: () => Promise<string>, fileSnapshot?: FileMetadata) {
+  async function reloadCleanDocument(snapshot: Document, read: () => Promise<string | undefined>, fileSnapshot?: FileMetadata) {
     const id = snapshot.id;
     refreshingId = id;
     notice = '';
     try {
       const raw = await read();
+      if (raw === undefined) return;
       const current = documents.find((doc) => doc.id === id);
       // Re-check after I/O. Edits, a save, relinking or closing the tab while
       // the picker or file provider is busy must not overwrite a newer draft.
@@ -810,6 +851,7 @@
         ? { ...doc, name, target, newFile: undefined, fileSnapshot: undefined, draft: markSaved(doc.draft, snapshot.draft, encoded) }
         : doc);
       flushSession();
+      if (asCopy) await syncDocumentAccess(documents);
       savedDocumentId = snapshot.id;
     } catch (error) {
       if (!wasCancelled(error)) {
@@ -1289,6 +1331,7 @@
     translationError = '';
     if (documents.length === 1 && searchOpen) closeSearch();
     documents = documents.filter((doc) => doc.id !== id);
+    void syncDocumentAccess(documents);
     if (activeId === id) {
       activeId = documents.some((doc) => doc.id === parent) ? parent! : (documents.at(-1)?.id ?? '');
       restoreLinkPosition(activeId);

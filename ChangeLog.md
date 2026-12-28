@@ -1,5 +1,9 @@
 # ChangeLog
 
+## Unreleased
+
+- Restore desktop file access for reopened tabs so Reload works after restarting the app.
+
 ## 1.8.1
 
 - Render faceted Vega-Lite charts with explicit tick counts and categorical color domains.

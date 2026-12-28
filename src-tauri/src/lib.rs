@@ -1,3 +1,4 @@
+mod document_access;
 mod document_links;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 mod apple_translation;
@@ -222,7 +223,7 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .plugin(android_document_plugin())
-        .invoke_handler(tauri::generate_handler![translate_document_status, translate_document_blocks, opened_files, android_open_documents, android_read_syntax, android_document_info, android_relative_image, document_links::read_linked_document, document_links::read_linked_image, document_links::open_preview_url])
+        .invoke_handler(tauri::generate_handler![document_access::sync_document_access, translate_document_status, translate_document_blocks, opened_files, android_open_documents, android_read_syntax, android_document_info, android_relative_image, document_links::read_linked_document, document_links::read_linked_image, document_links::open_preview_url])
         .build(tauri::generate_context!())
         .expect("error while building Tauri application")
         .run(|app, event| {
