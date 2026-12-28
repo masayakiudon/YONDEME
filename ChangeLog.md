@@ -1,6 +1,6 @@
 # ChangeLog
 
-## Unreleased
+## 1.8.2
 
 - Restore desktop file access for reopened tabs so Reload works after restarting the app.
 
