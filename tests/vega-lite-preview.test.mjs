@@ -122,3 +122,51 @@ test('sequence calculations accept only bounded numeric operations and the decla
   assert.throws(() => compile('datum.x', { mark: { type: 'line', color: 'url(https://example.org)' } }));
   assert.throws(() => compile('datum.x', { params: [{ name: 'a', value: 0, bind: { input: 'range', min: 0, max: 1, step: 0 } }] }));
 });
+
+const faceted = {
+  data: { values: Array.from({ length: 390 }, (_, i) => ({
+    'panel.id': 'Panel ' + Math.floor(i / 78), series: ['R', 'G', 'B'][i % 3],
+    x: Math.floor((i % 78) / 3) / 25, y: (i % 78) / 78
+  })) },
+  facet: { field: 'panel.id', type: 'nominal', title: null },
+  columns: 3,
+  spec: {
+    width: 170, height: 115, mark: { type: 'line', strokeWidth: 1.7 },
+    encoding: {
+      x: { field: 'x', type: 'quantitative', axis: { tickCount: 3 } },
+      y: { field: 'y', type: 'quantitative', scale: { domain: [0, 1] } },
+      color: { field: 'series', type: 'nominal', scale: {
+        domain: ['R', 'G', 'B'], range: ['#c43c39', '#30834a', '#3269a8']
+      } }
+    }
+  }
+};
+
+test('facet layouts accept standard and nested columns, retaining all panels and series', async () => {
+  const { columns, facet, ...rest } = faceted;
+  const standard = parseVegaLite(JSON.stringify(faceted));
+  const nested = parseVegaLite(JSON.stringify({ ...rest, facet: { ...facet, columns } }));
+  assert.deepEqual(nested, standard);
+  assert.equal(standard.columns, 3);
+  assert.equal(standard.spec.encoding.x.axis.tickCount, 3);
+  assert.equal(standard.facet.field, 'yomu_facet');
+  const svg = await renderVegaLite(JSON.stringify(faceted));
+  assert.equal(svg.match(/aria-roledescription="line mark"/g)?.length, 15);
+  for (let i = 0; i < 5; i++) assert.ok(svg.includes('Panel ' + i));
+  for (const color of faceted.spec.encoding.color.scale.range) assert.ok(svg.includes(color));
+});
+
+test('facet specs reject excessive layouts, nested data and untrusted options', () => {
+  const { spec, data, facet } = faceted;
+  for (const fragment of [
+    { columns: 0 }, { columns: 1.5 }, { columns: 13 },
+    { facet: { ...facet, field: 'missing' } },
+    { data: { values: Array.from({ length: 1201 }, () => data.values[0]) } },
+    { data: { values: data.values.slice(0, 13).map((row, i) => ({ ...row, 'panel.id': i })) } },
+    { spec: { ...spec, data: { url: 'https://example.org' } } },
+    { spec: { ...spec, transform: [{ calculate: '1' }] } },
+    { spec: { ...spec, encoding: { ...spec.encoding, x: { ...spec.encoding.x, axis: { tickCount: 10000 } } } } },
+    { spec: { ...spec, encoding: { ...spec.encoding, color: { ...spec.encoding.color,
+      scale: { range: ['#112233'], domain: [{ signal: 'x' }] } } } } }
+  ]) assert.throws(() => parseVegaLite(JSON.stringify({ ...faceted, ...fragment })));
+});

@@ -3,6 +3,8 @@ import type { TopLevelSpec } from 'vega-lite';
 
 const MAX_SOURCE = 64 * 1024;
 const MAX_ROWS = 300;
+const MAX_FACET_ROWS = 1200;
+const MAX_PANELS = 12;
 const MAX_LABEL = 120;
 const MAX_DIMENSION = 1024;
 const MARKS = ['bar', 'line', 'point', 'area'] as const;
@@ -108,16 +110,21 @@ function parseMark(value: unknown) {
 
 function channelOptions(key: Channel, def: Obj, type: DataType) {
   const options: {
-    axis?: { title?: string | null; labelAngle?: number; grid?: boolean; gridDash?: number[]; values?: number[] };
+    axis?: { title?: string | null; labelAngle?: number; tickCount?: number; grid?: boolean; gridDash?: number[]; values?: number[] };
     legend?: { orient?: 'top' | 'bottom' | 'left' | 'right'; title?: string | null };
-    scale?: { domain: number[] } | { range: string[] } | { type: 'utc' };
+    scale?: { domain: number[] } | { range: string[]; domain?: string[] } | { type: 'utc' };
   } = {};
   if (type === 'temporal') options.scale = { type: 'utc' };
   if (def.axis !== undefined) {
     const axis = object(def.axis, 'axis');
-    only(axis, ['title', 'labelAngle', 'grid', 'gridDash', 'values'], 'axis');
+    only(axis, ['title', 'labelAngle', 'tickCount', 'grid', 'gridDash', 'values'], 'axis');
     options.axis = {};
     if (axis.title !== undefined) options.axis.title = axis.title === null ? null : label(axis.title, 'Axis title');
+    if (axis.tickCount !== undefined) {
+      const count = bounded(axis.tickCount, 64, 'tick count');
+      if (!Number.isInteger(count) || count < 1) fail('Unsupported tick count');
+      options.axis.tickCount = count;
+    }
     if (axis.grid !== undefined) {
       if (typeof axis.grid !== 'boolean') fail('Unsupported grid');
       options.axis.grid = axis.grid;
@@ -149,12 +156,16 @@ function channelOptions(key: Channel, def: Obj, type: DataType) {
   if (def.scale !== undefined) {
     const scale = object(def.scale, 'scale');
     if (key === 'color') {
-      only(scale, ['range'], 'color scale');
+      only(scale, ['range', 'domain'], 'color scale');
       if (!Array.isArray(scale.range) || !scale.range.length || scale.range.length > 64) fail('Unsupported palette');
       options.scale = { range: scale.range.map(color => {
         if (typeof color !== 'string' || !/^#[a-f0-9]{6}$/i.test(color)) fail('Unsupported color');
         return color;
       }) };
+      if (scale.domain !== undefined) {
+        if (!Array.isArray(scale.domain) || !scale.domain.length || scale.domain.length > 64) fail('Unsupported color domain');
+        options.scale.domain = scale.domain.map(v => label(v, 'Color category'));
+      }
     } else {
       only(scale, ['domain'], 'scale');
       if (type !== 'quantitative' || !Array.isArray(scale.domain) || scale.domain.length !== 2) fail('Unsupported domain');
@@ -215,6 +226,20 @@ function chartTitle(value: unknown) {
     ...(title.subtitle === undefined ? {} : { subtitle: label(title.subtitle, 'Subtitle') }) };
 }
 
+function parseFacet(spec: Obj) {
+  const facet = object(spec.facet, 'facet');
+  only(facet, ['field', 'type', 'title', 'columns'], 'facet');
+  const field = label(facet.field, 'Facet field');
+  if (!field || (facet.type !== 'nominal' && facet.type !== 'ordinal')) fail('Unsupported facet field');
+  const type: 'nominal' | 'ordinal' = facet.type;
+  const title = facet.title === null ? null : facet.title === undefined ? field : label(facet.title, 'Facet title');
+  // Some generators put columns inside facet. Normalize to the Vega-Lite top level.
+  const columns = spec.columns !== undefined ? spec.columns : facet.columns;
+  if (columns !== undefined && (typeof columns !== 'number' || !Number.isInteger(columns) ||
+      columns < 1 || columns > MAX_PANELS)) fail('Unsupported facet columns');
+  return { field, type, title, columns: columns as number | undefined };
+}
+
 export function parseVegaLite(source: string, override?: number, onSlider?: (slider: Slider) => void): TopLevelSpec {
   if (source.length > MAX_SOURCE) fail('Vega-Lite JSON exceeds 64 KiB.');
   let parsed: unknown;
@@ -224,27 +249,32 @@ export function parseVegaLite(source: string, override?: number, onSlider?: (sli
     fail('Invalid Vega-Lite JSON.');
   }
   const spec = object(parsed, 'Vega-Lite specification');
-  only(spec, ['$schema', 'description', 'title', 'width', 'height', 'data', 'mark', 'encoding', 'params', 'transform'],
-    'Vega-Lite specification');
+  const facet = spec.facet === undefined ? undefined : parseFacet(spec);
+  const unitKeys = ['width', 'height', 'mark', 'encoding'];
+  only(spec, ['$schema', 'description', 'title', 'data',
+    ...(facet ? ['facet', 'columns', 'spec'] : [...unitKeys, 'params', 'transform'])], 'Vega-Lite specification');
+  const unit = facet ? object(spec.spec, 'facet spec') : spec;
+  if (facet) only(unit, unitKeys, 'facet spec');
   if (spec.$schema !== undefined && (typeof spec.$schema !== 'string' ||
       !/^https:\/\/vega\.github\.io\/schema\/vega-lite\/v[56](?:\.\d+){0,2}\.json$/.test(spec.$schema))) {
     fail('Unsupported Vega-Lite schema. The schema address is never fetched.');
   }
 
-  const mark = parseMark(spec.mark);
+  const mark = parseMark(unit.mark);
 
   const data = object(spec.data, 'data');
-  if (data.sequence !== undefined) {
+  if (!facet && data.sequence !== undefined) {
     data.values = sequenceRows(spec, data, override, onSlider);
   } else {
     only(data, ['values'], 'data');
     if (spec.params !== undefined || spec.transform !== undefined) fail('Unsupported inline transformation');
   }
-  if (!Array.isArray(data.values) || data.values.length === 0 || data.values.length > MAX_ROWS) {
-    fail(`data.values must have 1 to ${MAX_ROWS} inline rows.`);
+  const maxRows = facet ? MAX_FACET_ROWS : MAX_ROWS;
+  if (!Array.isArray(data.values) || data.values.length === 0 || data.values.length > maxRows) {
+    fail(`data.values must have 1 to ${maxRows} inline rows.`);
   }
 
-  const encoding = object(spec.encoding, 'encoding');
+  const encoding = object(unit.encoding, 'encoding');
   only(encoding, ['x', 'y', 'color', 'xOffset', 'tooltip'], 'encoding');
   const columns = (['x', 'y', 'color', 'xOffset'] as const).flatMap((key) => {
     if ((key === 'color' || key === 'xOffset') && encoding[key] === undefined) return [];
@@ -266,11 +296,19 @@ export function parseVegaLite(source: string, override?: number, onSlider?: (sli
 
   // Never forward user properties or field expressions to the compiler. Fixed internal
   // field names also keep literal dots and brackets in the input column names harmless.
+  const panels = new Set<Cell>();
   const values = data.values.map((value) => {
     const row = object(value, 'Data row');
     const converted: Record<string, Cell> = {};
     for (const { key, field, type } of columns) {
       converted['yomu_' + key] = cell(Object.hasOwn(row, field) ? row[field] : undefined, type);
+    }
+    if (facet) {
+      const group = cell(Object.hasOwn(row, facet.field) ? row[facet.field] : undefined, facet.type);
+      if (group === null) fail('Missing facet value');
+      panels.add(group);
+      if (panels.size > MAX_PANELS) fail('Too many facet panels');
+      converted.yomu_facet = group;
     }
     return converted;
   });
@@ -297,15 +335,24 @@ export function parseVegaLite(source: string, override?: number, onSlider?: (sli
       ...options
     };
   }
-  return {
-    data: { values },
-    width: dimension(spec.width, 420),
-    height: dimension(spec.height, 230),
+  const chart = {
+    width: dimension(unit.width, 420),
+    height: dimension(unit.height, 230),
     mark,
-    encoding: fields,
+    encoding: fields
+  };
+  const common = {
+    data: { values },
     background: '#ffffff',
     ...(spec.title !== undefined ? { title: chartTitle(spec.title) } : {}),
     ...(spec.description !== undefined ? { description: label(spec.description, 'Description') } : {})
+  };
+  if (!facet) return { ...common, ...chart };
+  return {
+    ...common,
+    facet: { field: 'yomu_facet', type: facet.type, title: facet.title },
+    columns: facet.columns ?? Math.min(panels.size, 3),
+    spec: chart
   };
 }
 
