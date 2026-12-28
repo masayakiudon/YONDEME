@@ -1,8 +1,11 @@
 # ChangeLog
 
-## 1.8.0
+## 1.8.1
 
 - Render faceted Vega-Lite charts with explicit tick counts and categorical color domains.
+
+## 1.8.0
+
 - Add line markers, subtitles, grid and legend options, numeric sequences and a range slider to Markdown Vega-Lite previews.
 
 ## 1.7.0
