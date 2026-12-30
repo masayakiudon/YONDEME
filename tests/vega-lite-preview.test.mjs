@@ -170,3 +170,45 @@ test('facet specs reject excessive layouts, nested data and untrusted options', 
       scale: { range: ['#112233'], domain: [{ signal: 'x' }] } } } } }
   ]) assert.throws(() => parseVegaLite(JSON.stringify({ ...faceted, ...fragment })));
 });
+
+test('step charts retain all markers and ticks while showing every fifth label', async () => {
+  const spec = {
+    ...base, description: 'x'.repeat(149), width: 680, height: 380,
+    data: { values: ['Mac','iPad','Android'].flatMap((platform, i) =>
+      Array.from({ length: i ? 10 : 11 }, (_, j) => ({
+        platform, date: '2026-12-' + (10 + j), cumulative: j * 7 + (i ? 0 : 1)
+      }))) },
+    mark: { type: 'line', point: { filled: true, size: 45 }, interpolate: 'step-after' },
+    encoding: {
+      x: { field: 'date', type: 'temporal', axis: { format: '%-m/%-d', tickCount: 8 } },
+      y: { field: 'cumulative', type: 'quantitative', scale: { domain: [0, 71], nice: false, zero: true },
+        axis: { values: Array.from({ length: 72 }, (_, i) => i), grid: false, tickMinStep: 1,
+          labelExpr: "datum.value % 5 == 0 ? datum.label : ''" } },
+      detail: { field: 'platform' }, color: { field: 'platform', type: 'nominal' },
+      tooltip: [{ field: 'date', title: '日付', type: 'temporal' }]
+    }
+  };
+  const svg = await renderVegaLite(JSON.stringify(spec));
+  assert.equal(svg.match(/aria-roledescription="line mark"/g)?.length, 3);
+  assert.equal(svg.match(/aria-roledescription="point"/g)?.length, 31);
+  assert.match(svg, />12\/1\d<\/text>/);
+  assert.match(svg, />70<\/text>/);
+  assert.doesNotMatch(svg, />69<\/text>/);
+  const invalid = [
+    s => s.encoding.y.axis.labelExpr += ' + datum.value',
+    s => s.encoding.y.axis.labelExpr = "datum.value % 0 == 0 ? datum.label : ''",
+    s => s.encoding.y.axis.values = Array(257).fill(1),
+    s => s.encoding.x.axis.format = '%Y' + "' + datum.value",
+    s => s.mark.point.size = -1,
+    s => s.mark.point.href = 'https://example.org/',
+    s => s.encoding.detail.expr = '1+1',
+    s => s.encoding.y.scale.nice = { signal: 'x' },
+    s => s.encoding.y.axis.tickMinStep = 0,
+    s => s.tooltip = [{ field: 'date', expr: '1' }]
+  ];
+  for (const mutate of invalid) {
+    const unsafe = structuredClone(spec);
+    mutate(unsafe);
+    assert.throws(() => parseVegaLite(JSON.stringify(unsafe)));
+  }
+});

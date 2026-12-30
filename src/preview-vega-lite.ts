@@ -13,7 +13,7 @@ type Mark = (typeof MARKS)[number];
 type DataType = (typeof TYPES)[number];
 type Obj = Record<string, unknown>;
 type Cell = number | string | null;
-type Channel = 'x' | 'y' | 'color' | 'xOffset';
+type Channel = 'x' | 'y' | 'color' | 'xOffset' | 'detail';
 
 function fail(message: string): never {
   throw new Error(message);
@@ -32,10 +32,10 @@ function only(object: Obj, allowed: readonly string[], context: string) {
   }
 }
 
-function label(value: unknown, context: string): string {
-  if (typeof value !== 'string' || value.length > MAX_LABEL ||
+function label(value: unknown, context: string, limit = MAX_LABEL): string {
+  if (typeof value !== 'string' || value.length > limit ||
       /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value)) {
-    fail(`${context} must be text of up to ${MAX_LABEL} characters.`);
+    fail(`${context} must be text of up to ${limit} characters.`);
   }
   return value;
 }
@@ -85,14 +85,29 @@ function parseMark(value: unknown) {
     const def = object(value, 'mark');
     if (def.type === 'line') {
       only(def, ['type', 'point', 'strokeWidth', 'color', 'interpolate'], 'line');
-      if (def.point !== undefined && typeof def.point !== 'boolean') fail('Unsupported point');
+      let point: boolean | { filled?: boolean; size?: number } = def.point === true;
+      if (def.point !== undefined && typeof def.point !== 'boolean') {
+        const marker = object(def.point, 'point');
+        only(marker, ['filled', 'size'], 'point');
+        point = {};
+        if (marker.filled !== undefined) {
+          if (typeof marker.filled !== 'boolean') fail('Unsupported point fill');
+          point.filled = marker.filled;
+        }
+        if (marker.size !== undefined) {
+          point.size = bounded(marker.size, 4096, 'point size');
+          if (point.size <= 0) fail('Unsupported point size');
+        }
+      }
       const strokeWidth = def.strokeWidth === undefined ? 2 : bounded(def.strokeWidth, 16, 'stroke width');
       if (strokeWidth <= 0) fail('Unsupported stroke width');
       if (def.color !== undefined && (typeof def.color !== 'string' || !/^#[a-f0-9]{6}$/i.test(def.color))) fail('Unsupported color');
-      if (def.interpolate !== undefined && def.interpolate !== 'monotone' && def.interpolate !== 'linear') fail('Unsupported interpolation');
-      return { type: 'line' as const, point: def.point === true, strokeWidth,
+      const interpolate = def.interpolate === undefined ? 'linear' : def.interpolate;
+      if (interpolate !== 'monotone' && interpolate !== 'linear' && interpolate !== 'step' &&
+          interpolate !== 'step-after' && interpolate !== 'step-before') fail('Unsupported interpolation');
+      return { type: 'line' as const, point, strokeWidth,
         ...(typeof def.color === 'string' ? { color: def.color } : {}),
-        interpolate: def.interpolate === 'monotone' ? 'monotone' as const : 'linear' as const };
+        interpolate } as const;
     }
     only(def, ['type', 'cornerRadiusTopLeft', 'cornerRadiusTopRight'], 'mark');
     if (def.type === 'bar') {
@@ -110,15 +125,33 @@ function parseMark(value: unknown) {
 
 function channelOptions(key: Channel, def: Obj, type: DataType) {
   const options: {
-    axis?: { title?: string | null; labelAngle?: number; tickCount?: number; grid?: boolean; gridDash?: number[]; values?: number[] };
+    axis?: { title?: string | null; labelAngle?: number; tickCount?: number; grid?: boolean; gridDash?: number[]; values?: number[]; format?: string; tickMinStep?: number; labelExpr?: string };
     legend?: { orient?: 'top' | 'bottom' | 'left' | 'right'; title?: string | null };
-    scale?: { domain: number[] } | { range: string[]; domain?: string[] } | { type: 'utc' };
+    scale?: { domain: number[]; zero?: boolean; nice?: boolean } | { range: string[]; domain?: string[] } | { type: 'utc' };
   } = {};
   if (type === 'temporal') options.scale = { type: 'utc' };
   if (def.axis !== undefined) {
     const axis = object(def.axis, 'axis');
-    only(axis, ['title', 'labelAngle', 'tickCount', 'grid', 'gridDash', 'values'], 'axis');
+    only(axis, ['title', 'labelAngle', 'tickCount', 'grid', 'gridDash', 'values', 'format', 'labelExpr', 'tickMinStep'], 'axis');
     options.axis = {};
+    if (axis.format !== undefined) {
+      const format = label(axis.format, 'Date format');
+      if (type !== 'temporal' || !/^(?:%[-_0]?[YymdbBaeAHMSjL]|[-/., :年月日]){1,32}$/.test(format)) {
+        fail('Unsupported date format');
+      }
+      options.axis.format = format;
+    }
+    if (axis.tickMinStep !== undefined) {
+      const step = bounded(axis.tickMinStep, 1e12, 'minimum tick step');
+      if (step <= 0 || type !== 'quantitative') fail('Unsupported minimum tick step');
+      options.axis.tickMinStep = step;
+    }
+    if (axis.labelExpr !== undefined) {
+      // Rebuild a fixed pattern from a bounded integer, never evaluate source text.
+      const match = /^\s*datum\.value\s*%\s*([1-9]\d{0,5})\s*===?\s*0\s*\?\s*datum\.label\s*:\s*(?:''|"")\s*$/.exec(label(axis.labelExpr, 'Tick label'));
+      if (!match || type !== 'quantitative') fail('Unsupported tick label expression');
+      options.axis.labelExpr = "datum.value % " + Number(match[1]) + " == 0 ? datum.label : ''";
+    }
     if (axis.title !== undefined) options.axis.title = axis.title === null ? null : label(axis.title, 'Axis title');
     if (axis.tickCount !== undefined) {
       const count = bounded(axis.tickCount, 64, 'tick count');
@@ -137,7 +170,7 @@ function channelOptions(key: Channel, def: Obj, type: DataType) {
       });
     }
     if (axis.values !== undefined) {
-      if (!Array.isArray(axis.values) || axis.values.length > 64) fail('Unsupported ticks');
+      if (!Array.isArray(axis.values) || axis.values.length > 256) fail('Unsupported ticks');
       options.axis.values = axis.values.map(v => bounded(v, 1e12, 'tick'));
     }
     if (axis.labelAngle !== undefined) options.axis.labelAngle = bounded(axis.labelAngle, 360, 'label angle');
@@ -167,11 +200,17 @@ function channelOptions(key: Channel, def: Obj, type: DataType) {
         options.scale.domain = scale.domain.map(v => label(v, 'Color category'));
       }
     } else {
-      only(scale, ['domain'], 'scale');
+      only(scale, ['domain', 'nice', 'zero'], 'scale');
       if (type !== 'quantitative' || !Array.isArray(scale.domain) || scale.domain.length !== 2) fail('Unsupported domain');
       const domain = scale.domain.map(n => bounded(n, 1e12, 'domain'));
       if (domain[0] >= domain[1]) fail('Unsupported domain order');
       options.scale = { domain };
+      for (const prop of ['nice', 'zero'] as const) {
+        const flag = scale[prop];
+        if (flag === undefined) continue;
+        if (typeof flag !== 'boolean') fail('Unsupported scale flag');
+        options.scale[prop] = flag;
+      }
     }
   }
   return options;
@@ -251,7 +290,7 @@ export function parseVegaLite(source: string, override?: number, onSlider?: (sli
   const spec = object(parsed, 'Vega-Lite specification');
   const facet = spec.facet === undefined ? undefined : parseFacet(spec);
   const unitKeys = ['width', 'height', 'mark', 'encoding'];
-  only(spec, ['$schema', 'description', 'title', 'data',
+  only(spec, ['$schema', 'description', 'title', 'data', 'tooltip',
     ...(facet ? ['facet', 'columns', 'spec'] : [...unitKeys, 'params', 'transform'])], 'Vega-Lite specification');
   const unit = facet ? object(spec.spec, 'facet spec') : spec;
   if (facet) only(unit, unitKeys, 'facet spec');
@@ -275,19 +314,19 @@ export function parseVegaLite(source: string, override?: number, onSlider?: (sli
   }
 
   const encoding = object(unit.encoding, 'encoding');
-  only(encoding, ['x', 'y', 'color', 'xOffset', 'tooltip'], 'encoding');
-  const columns = (['x', 'y', 'color', 'xOffset'] as const).flatMap((key) => {
-    if ((key === 'color' || key === 'xOffset') && encoding[key] === undefined) return [];
+  only(encoding, ['x', 'y', 'color', 'xOffset', 'detail', 'tooltip'], 'encoding');
+  const columns = (['x', 'y', 'color', 'xOffset', 'detail'] as const).flatMap((key) => {
+    if ((key === 'color' || key === 'xOffset' || key === 'detail') && encoding[key] === undefined) return [];
     const def = object(encoding[key], 'encoding.' + key);
     only(def, ['field', 'type', 'title', ...(key === 'color' ? ['scale', 'legend']
-      : key === 'xOffset' ? [] : ['axis', 'scale'])], 'encoding.' + key);
+      : (key === 'xOffset' || key === 'detail') ? [] : ['axis', 'scale'])], 'encoding.' + key);
     const field = label(def.field, 'Field name');
     if (!field) fail('Field name must not be empty.');
-    const type = key === 'xOffset' && def.type === undefined ? 'nominal' : def.type;
+    const type = (key === 'xOffset' || key === 'detail') && def.type === undefined ? 'nominal' : def.type;
     if (typeof type !== 'string' || !TYPES.includes(type as DataType)) {
       fail('Supported field types: quantitative, nominal, ordinal, temporal.');
     }
-    if ((key === 'color' || key === 'xOffset') && type !== 'nominal' && type !== 'ordinal') {
+    if ((key === 'color' || key === 'xOffset' || key === 'detail') && type !== 'nominal' && type !== 'ordinal') {
       fail('Groups must be nominal or ordinal.');
     }
     const title = def.title === undefined ? field : label(def.title, 'Field title');
@@ -313,12 +352,16 @@ export function parseVegaLite(source: string, override?: number, onSlider?: (sli
     return converted;
   });
 
-  // The preview is a static image. Accept field-only tooltip metadata without running it.
-  if (encoding.tooltip !== undefined) {
-    if (!Array.isArray(encoding.tooltip) || encoding.tooltip.length > 32) fail('Unsupported tooltip');
-    for (const item of encoding.tooltip) {
+  // Static images have no hover events. Validate metadata, including misplaced
+  // top-level hints from older reports, without forwarding it to Vega.
+  for (const hints of [encoding.tooltip, spec.tooltip]) {
+    if (hints === undefined) continue;
+    if (!Array.isArray(hints) || hints.length > 32) fail('Unsupported tooltip');
+    for (const item of hints) {
       const tip = object(item, 'tooltip');
-      only(tip, ['field'], 'tooltip');
+      only(tip, ['field', 'title', 'type'], 'tooltip');
+      if (tip.title !== undefined) label(tip.title, 'Tooltip title');
+      if (tip.type !== undefined && !TYPES.includes(tip.type as DataType)) fail('Unsupported tooltip type');
       label(tip.field, 'Tooltip field');
     }
   }
@@ -345,7 +388,7 @@ export function parseVegaLite(source: string, override?: number, onSlider?: (sli
     data: { values },
     background: '#ffffff',
     ...(spec.title !== undefined ? { title: chartTitle(spec.title) } : {}),
-    ...(spec.description !== undefined ? { description: label(spec.description, 'Description') } : {})
+    ...(spec.description !== undefined ? { description: label(spec.description, 'Description', 2048) } : {})
   };
   if (!facet) return { ...common, ...chart };
   return {

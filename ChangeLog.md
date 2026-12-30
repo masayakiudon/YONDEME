@@ -1,5 +1,9 @@
 # ChangeLog
 
+## 1.8.3
+
+- Fix preview failures for stepped Vega-Lite lines with configurable markers, grouped series, date formats and bounded tick labels.
+
 ## 1.8.2
 
 - Use YONDEME across desktop, mobile, Web and PWA.

@@ -60,6 +60,8 @@ flowchart LR
 [測定点付きの折れ線と、スライダーで動くColor Dodge曲線のサンプル](vega-lite-examples.md)
 
 - `data.values` に1〜300行のデータを指定します。`bar`、`line`、`point`、`area` に対応しています。棒のグループ分けには `xOffset`、折れ線の測定点には `mark.point: true` を使います。
+- 階段状の折れ線は `mark.interpolate` に `step-after`、`step-before`、`step` を指定します。`mark.point` は `{"filled":true,"size":45}` の形式でも指定できます。`encoding.detail` で系列を分けられます。
+- 日付軸には `axis.format`（例 `%-m/%-d`）、数値軸には `tickMinStep` と最大256個の `values` を指定できます。目盛りを残して5の倍数だけに数字を付けるには `labelExpr` に `datum.value % 5 == 0 ? datum.label : ''` を指定します。正の整数で間隔を変更できます。任意の式は実行しません。
 - 軸のタイトル・ラベル角度・目盛り・グリッド、数値範囲、系列色（6桁のカラーコード）、凡例の位置、タイトルとサブタイトルを指定できます。系列色はカテゴリの並び順に適用されます。
 - カテゴリごとに図を分ける場合は、`facet` に分類フィールド、`spec` に各パネルの図、`columns` に列数を指定します。3つとも同じ階層です。最大12パネル、合計1,200行まで。軸の目盛り数は `axis.tickCount`、系列色の順番は `color.scale.domain` と `range` で指定できます。
 - 数式のグラフには `data.sequence`（正の刻み、終了値を含まず最大300点）と1つの `transform.calculate` を使います。式は最大512文字で、四則演算、比較、三項演算子、`min`、`max`、`pow`、`abs`、`sqrt`、`sin`、`cos` に対応しています。
