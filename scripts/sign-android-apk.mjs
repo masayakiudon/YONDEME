@@ -12,10 +12,10 @@ if (!versions.length) throw new Error(`Android build-tools not found under ${bui
 const apksigner = join(buildTools, versions[0], process.platform === 'win32' ? 'apksigner.bat' : 'apksigner');
 const input = resolve(root, 'src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk');
 const outputDir = resolve(root, 'dist/android/arm64');
-const output = join(outputDir, 'Yomu-android-arm64-private-test.apk');
+const output = join(outputDir, 'YONDEME-android-arm64-private-test.apk');
 const appVersion = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')).version;
-const versionedOutput = join(outputDir, `Yomu-android-arm64-private-test_v${appVersion}.apk`);
-const temporaryOutput = join(outputDir, '.Yomu-android-arm64-private-test.tmp.apk');
+const versionedOutput = join(outputDir, `YONDEME-android-arm64-private-test_v${appVersion}.apk`);
+const temporaryOutput = join(outputDir, '.YONDEME-android-arm64-private-test.tmp.apk');
 const keyStore = resolve(root, '.android-sdk-local/keystore/yomu-private-test-v2.jks');
 const passwordPath = resolve(root, '.android-sdk-local/keystore/yomu-private-test-v2.password');
 const expectedCertificate = 'c50f00ae8df7712a2f764e6b6dddfdd55d416b6f471d7108d86bc9dbab9ea75f';

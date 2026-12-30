@@ -10,7 +10,7 @@ configs:
 settingGroups:
   app:
     base:
-      PRODUCT_NAME: Yomu
+      PRODUCT_NAME: YONDEME
       PRODUCT_BUNDLE_IDENTIFIER: local.markdownviewer
 targetTemplates:
   app:

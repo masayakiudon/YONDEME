@@ -2,6 +2,8 @@
 
 ## 1.8.2
 
+- Use YONDEME across desktop, mobile, Web and PWA.
+
 - Restore desktop file access for reopened tabs so Reload works after restarting the app. Confirm the original path without reopening the file picker for older tabs.
 
 ## 1.8.1

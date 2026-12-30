@@ -3,7 +3,7 @@ import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(({ mode }) => {
-  const pagesRepository = process.env.YOMU_PAGES_REPOSITORY ?? 'yomu-web';
+  const pagesRepository = process.env.YOMU_PAGES_REPOSITORY ?? 'YONDEME-web';
   if (mode === 'pages' && !/^[a-z0-9][a-z0-9-]{0,99}$/i.test(pagesRepository)) {
     throw Error('YOMU_PAGES_REPOSITORY must be a single repository name');
   }

@@ -1,7 +1,7 @@
 import { copyFile, cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 
-const project = process.env.YOMU_PAGES_REPOSITORY ?? 'yomu-web';
+const project = process.env.YOMU_PAGES_REPOSITORY ?? 'YONDEME-web';
 if (!/^[a-z0-9][a-z0-9-]{0,99}$/i.test(project)) throw Error('Invalid Pages repository');
 const base = '/' + project + '/';
 const build = resolve('dist/pwa/pages');

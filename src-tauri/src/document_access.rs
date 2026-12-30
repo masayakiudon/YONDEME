@@ -62,7 +62,7 @@ pub async fn confirm_document_reload(app: tauri::AppHandle, path: PathBuf) -> Re
         }
         if !app.dialog()
             .message(format!("もう一度ファイルを読みますか？\n\n{label}"))
-            .title("YONDEME.md")
+            .title("YONDEME")
             .buttons(MessageDialogButtons::OkCancelCustom("はい".into(), "いいえ".into()))
             .blocking_show()
         {

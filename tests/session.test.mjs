@@ -67,10 +67,19 @@ test('the name change updates the exact 1.2.0 Welcome sample but never saved or 
   const old = readFileSync(new URL('./fixtures/welcome-v1.2.0.md', import.meta.url), 'utf8');
   const current = readFileSync(new URL('../src/welcome.md', import.meta.url), 'utf8');
   const tab = { id: 'document-1', name: 'Welcome.md', raw: old };
-  assert.match(current, /^# YONDEME\.mdへようこそ/m);
+  assert.match(current, /^# YONDEMEへようこそ/m);
   assert.deepEqual(refreshWelcomeTab(tab, current), { ...tab, raw: current });
   for (const other of [
     { ...tab, raw: old + '\nPersonal note\n' }, { ...tab, unsaved: '' },
     { ...tab, target: { kind: 'native', path: '/sample/Welcome.md' } }
   ]) assert.strictEqual(refreshWelcomeTab(other, current), other);
+});
+
+test('only untouched Welcome tabs migrate to the unified name', () => {
+  const raw = readFileSync(new URL('./fixtures/welcome-before-unification.md', import.meta.url), 'utf8');
+  const current = readFileSync(new URL('../src/welcome.md', import.meta.url), 'utf8');
+  const tab = { id: 'document-1', name: 'Welcome.md', raw };
+  assert.equal(refreshWelcomeTab(tab, current).raw, current);
+  const draft = { ...tab, unsaved: '自分のメモ' };
+  assert.strictEqual(refreshWelcomeTab(draft, current), draft);
 });

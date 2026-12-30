@@ -48,7 +48,6 @@ body { min-width: 320px; }
 }
 .sidebar-heading { display: flex; align-items: center; gap: 8px; margin: 0 4px 18px; }
 .sidebar-brand { display: flex; align-items: center; gap: 8px; flex: none; font-size: 17px; font-weight: 800; line-height: 1; white-space: nowrap; }
-.sidebar-brand-extension { color: var(--muted); }
 .sidebar-brand-icon { display: block; flex: none; width: 25px; height: 25px; }
 .sidebar-brand-icon rect { fill: var(--accent-tint); opacity: .56; }
 .sidebar-brand-icon path { fill: var(--muted); opacity: .76; }
@@ -262,7 +261,7 @@ body { min-width: 320px; }
 .syntax-settings li span { min-width: 0; overflow-wrap: anywhere; }
 .syntax-settings li button { border: 0; background: transparent; color: var(--muted); cursor: pointer; padding: 5px 9px; }
 
-/* VS Code Light+ inspired syntax colours over Yomu's existing background. */
+/* VS Code Light+ inspired syntax colours over YONDEME's existing background. */
 .markdown-body pre .hljs-comment, .markdown-body pre .hljs-quote { color: #006800; }
 .markdown-body pre .hljs-keyword, .markdown-body pre .hljs-meta { color: #0000cf; }
 .markdown-body pre .hljs-control { color: #811f91; }

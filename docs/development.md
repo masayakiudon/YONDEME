@@ -8,7 +8,7 @@ npm test
 npm run dev
 ```
 
-ネイティブ開発版は `npm run tauri dev` で起動します。既存インストールとの互換性のため、アプリ識別子 `local.markdownviewer` は維持します。表示名は YONDEME.md ですが、既存の上書き更新を保つため、バンドルやインストーラーの内部名には Yomu を使用します。
+ネイティブ開発版は `npm run tauri dev` で起動します。既存インストールとの互換性のため、アプリ識別子 `local.markdownviewer` は維持します。表示名は全環境で YONDEME に統一します。
 
 ## ビルド
 
@@ -46,7 +46,7 @@ npm run preview:pwa -- --host 0.0.0.0 --port 4173
 
 Web版だけのパッチを公開する場合は、ネイティブ版のバージョンは変更せず、ビルドと公開物ステージングの両方に `VITE_YONDEME_WEB_VERSION` を同じ値で渡します。1.5.1 の再現には `VITE_YONDEME_WEB_VERSION=1.5.1` を使います。
 
-1. `npm ci`、`npm test`、`npm run build:pages` を実行します。公開パスは既定で `/yomu-web/`、変更する場合は `YOMU_PAGES_REPOSITORY` を指定します。
+1. `npm ci`、`npm test`、`npm run build:pages` を実行します。公開パスは既定で `/YONDEME-web/`、変更する場合は `YOMU_PAGES_REPOSITORY` を指定します。
 2. `node scripts/stage-pages.mjs` で `dist/pwa/publish/` を作り、内容を確認します。
-3. 生成した公開物だけを [公開専用リポジトリ](https://github.com/masayakiudon/yomu-web) の `main` / ルートに反映します。開発リポジトリの履歴や署名鍵は含めません。
+3. 生成した公開物だけを [公開専用リポジトリ](https://github.com/masayakiudon/YONDEME-web) の `main` / ルートに反映します。開発リポジトリの履歴や署名鍵は含めません。
 4. 公開 HTTPS URL で本体の起動、ファイル読み込み、オフライン再起動を確認します。

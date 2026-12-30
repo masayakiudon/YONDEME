@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Yomu",
+  "productName": "YONDEME",
   "version": "1.8.2",
   "identifier": "local.markdownviewer",
   "build": {
@@ -10,7 +10,7 @@
     "frontendDist": "../dist/web"
   },
   "app": {
-    "windows": [{ "title": "YONDEME.md", "width": 1100, "height": 760, "minWidth": 360, "minHeight": 480 }],
+    "windows": [{ "title": "YONDEME", "width": 1100, "height": 760, "minWidth": 360, "minHeight": 480 }],
     "security": { "csp": "default-src 'self'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; script-src 'self'" }
   },
   "plugins": { "fs": { "scopeDroppedPaths": false } },

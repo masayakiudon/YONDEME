@@ -1,5 +1,5 @@
 const fileTypes = [{
-  description: 'YONDEME.md documents',
+  description: 'YONDEME documents',
   accept: {
     'text/markdown': ['.md', '.markdown'],
     'text/plain': ['.txt'],

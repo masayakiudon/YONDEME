@@ -1,4 +1,4 @@
-# YONDEME.mdの使い方
+# YONDEMEの使い方
 
 ## ファイルのプロパティ
 
@@ -8,12 +8,12 @@
 
 対応OSとストレージ容量は [インストールと動作環境](../README.md#インストールと動作環境) を参照してください。
 
-[GitHub Releases](https://github.com/masayakiudon/YONDEME.md/releases/latest) から対応するファイルを入手します。過去の配布物や一部のインストール先では旧称の「Yomu」が残ります。
+[GitHub Releases](https://github.com/masayakiudon/YONDEME/releases/latest) から対応するファイルを入手します。過去の配布物や一部のインストール先では旧称の「YONDEME」が残ります。
 
 - **macOS**：Apple Silicon / Intel 共通 DMG を開き、アプリを Applications にドラッグします。Apple の公証は行っていません。
 - **Windows**：ZIPを展開して x64 の未署名インストーラーを実行します。SmartScreen が警告することがあります。
 - **Android**：arm64 APK（Android 7.0 以降）をファイルアプリで開きます。提供元によってはアプリのインストール許可が必要です。0.9.5 からは上書きできます。初期 Preview 2 からは署名が異なるため、その版を削除する前に必要な下書きを保存してください。[Androidの補足](android-pwa-verification.md)
-- **iPad／ブラウザ**：[YONDEME.md Web](https://masayakiudon.github.io/yomu-web/) を開きます。対応ブラウザならホーム画面に追加でき、初回読み込み後はオフラインでも使えます。AndroidのWeb版は、アプリ内の「ファイルを開く」から文書を選びます。
+- **iPad／ブラウザ**：[YONDEME Web](https://masayakiudon.github.io/YONDEME-web/) を開きます。対応ブラウザならホーム画面に追加でき、初回読み込み後はオフラインでも使えます。AndroidのWeb版は、アプリ内の「ファイルを開く」から文書を選びます。
 
 ## 表示と編集
 
