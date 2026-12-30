@@ -52,3 +52,56 @@
   }
 }
 ```
+
+## 円グラフとドーナツグラフ
+
+内側の半径を表す `innerRadius` を 0 にすると円グラフになります。
+
+```vega-lite
+{
+  "data": {"values": [
+    {"platform":"Mac","count":71},
+    {"platform":"iPad","count":46},
+    {"platform":"Android","count":47}
+  ]},
+  "mark": {"type":"arc","innerRadius":55},
+  "encoding": {
+    "theta":{"field":"count","type":"quantitative"},
+    "color":{"field":"platform","type":"nominal","title":"機種"}
+  }
+}
+```
+
+## 測定点と回帰直線
+
+点で示した測定値に直線を重ねます。右の箱ひげ図は同じデータを機種ごとに集計します。
+
+```vega-lite
+{
+  "data":{"values":[
+    {"device":"A","n":1,"ms":8},{"device":"A","n":2,"ms":12},
+    {"device":"A","n":3,"ms":13},{"device":"A","n":4,"ms":19},
+    {"device":"B","n":1,"ms":5},{"device":"B","n":2,"ms":9},
+    {"device":"B","n":3,"ms":11},{"device":"B","n":4,"ms":12}
+  ]},
+  "hconcat":[
+    {
+      "encoding":{
+        "x":{"field":"n","type":"quantitative","title":"処理件数"},
+        "y":{"field":"ms","type":"quantitative","title":"時間 (ms)"}
+      },
+      "layer":[
+        {"mark":"circle","encoding":{"color":{"field":"device","type":"nominal","title":"機種"}}},
+        {"transform":[{"regression":"ms","on":"n"}],"mark":{"type":"line","color":"#555555"}}
+      ]
+    },
+    {
+      "mark":"boxplot",
+      "encoding":{
+        "x":{"field":"device","type":"nominal","title":"機種"},
+        "y":{"field":"ms","type":"quantitative","title":"時間 (ms)"}
+      }
+    }
+  ]
+}
+```

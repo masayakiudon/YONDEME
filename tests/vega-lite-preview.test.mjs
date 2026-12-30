@@ -30,7 +30,7 @@ test('remote data, extension points, and arbitrary Vega expressions are rejected
     { $schema: 'https://example.com/schema.json' },
     { params: [{ name: 'x', expr: '1+1' }] },
     { transform: [{ calculate: '1+1' }] },
-    { config: { view: {} } },
+    { config: { view: { fill: { expr: '1' } } } },
     { mark: 'image' },
     { encoding: { ...base.encoding, href: { field: 'url' } } },
     { encoding: { ...base.encoding, x: { ...base.encoding.x, axis: { labelExpr: '1+1' } } } }
@@ -95,11 +95,11 @@ test('example charts show 15 markers and update the Color Dodge curve at its bou
   assert.match(svg, /stroke-dasharray="2,4"/);
   const rows = parseVegaLite(curve).data.values;
   assert.equal(rows.length, 201);
-  assert.equal(rows[0].yomu_y, 0.02);
-  assert.ok(Math.abs(rows[196].yomu_y - 1) < 1e-10);
-  assert.equal(rows.at(-1).yomu_y, 1);
-  assert.ok(parseVegaLite(curve, 0).data.values.every(row => row.yomu_y === 0));
-  assert.ok(parseVegaLite(curve, 1).data.values.every(row => row.yomu_y === 1));
+  assert.equal(rows[0].result, 0.02);
+  assert.ok(Math.abs(rows[196].result - 1) < 1e-10);
+  assert.equal(rows.at(-1).result, 1);
+  assert.ok(parseVegaLite(curve, 0).data.values.every(row => row.result === 0));
+  assert.ok(parseVegaLite(curve, 1).data.values.every(row => row.result === 1));
   assert.match(await renderVegaLite(curve, 0.75), /result: 0.75/);
 });
 
@@ -112,7 +112,7 @@ test('sequence calculations accept only bounded numeric operations and the decla
   const compile = (calculate, extra = {}) => parseVegaLite(JSON.stringify({
     ...spec, transform: [{ calculate, as: 'y' }], ...extra
   }));
-  assert.deepEqual(compile('pow(datum.x,2)').data.values.map(row => row.yomu_y), [0, 1, 4]);
+  assert.deepEqual(compile('pow(datum.x,2)').data.values.map(row => row.y), [0, 1, 4]);
   for (const expr of ['datum.other', 'datum.x.constructor', 'window.alert(1)', 'random()', 'datum[x]', 'sqrt(1,2)']) {
     assert.throws(() => compile(expr));
   }
@@ -149,7 +149,7 @@ test('facet layouts accept standard and nested columns, retaining all panels and
   assert.deepEqual(nested, standard);
   assert.equal(standard.columns, 3);
   assert.equal(standard.spec.encoding.x.axis.tickCount, 3);
-  assert.equal(standard.facet.field, 'yomu_facet');
+  assert.equal(standard.facet.field, 'panel\\.id');
   const svg = await renderVegaLite(JSON.stringify(faceted));
   assert.equal(svg.match(/aria-roledescription="line mark"/g)?.length, 15);
   for (let i = 0; i < 5; i++) assert.ok(svg.includes('Panel ' + i));
@@ -211,4 +211,54 @@ test('step charts retain all markers and ticks while showing every fifth label',
     mutate(unsafe);
     assert.throws(() => parseVegaLite(JSON.stringify(unsafe)));
   }
+});
+
+const data = { values: [
+  { group: 'A', x: 1, y: 1 }, { group: 'A', x: 2, y: 4 },
+  { group: 'B', x: 3, y: 5 }, { group: 'B', x: 4, y: 8 }
+] };
+const x = { field: 'x', type: 'quantitative' };
+const y = { field: 'y', type: 'quantitative' };
+const group = { field: 'group', type: 'nominal' };
+const bars = { mark: 'bar', encoding: { x: group, y: { ...y, aggregate: 'mean' } } };
+
+test('static Vega-Lite uses native arcs, heatmaps, statistics and composition', async () => {
+  for (const mark of ['arc', { type: 'arc', innerRadius: 40 }]) {
+    const svg = await renderVegaLite(JSON.stringify({ data, mark,
+      encoding: { theta: { ...y, aggregate: 'sum' }, color: group } }));
+    assert.equal(svg.match(/aria-roledescription="arc mark"/g)?.length, 2);
+  }
+  for (const chart of [
+    { mark: 'rect', encoding: { x: group, y: { ...x, type: 'ordinal' }, color: y } },
+    { mark: 'bar', encoding: { x: { ...x, bin: true }, y: { aggregate: 'count', type: 'quantitative' } } },
+    { mark: 'boxplot', encoding: { x: group, y } },
+    { mark: 'errorbar', encoding: { x: group, y } },
+    { mark: 'circle', encoding: { x, y: { ...y, scale: { type: 'log' } }, size: y } },
+    { layer: [bars, { mark: 'text', encoding: { ...bars.encoding, text: bars.encoding.y } },
+      { mark: 'rule', encoding: { y: { datum: 2 } } }], resolve: { scale: { y: 'independent' } } },
+    { hconcat: [bars, { mark: 'point', encoding: { x, y } }], config: { view: { stroke: null } } },
+    { vconcat: [bars, { mark: 'line', encoding: { x, y } }] },
+    { repeat: ['x', 'y'], spec: { mark: 'bar', encoding: { x: group, y: { ...y, field: { repeat: 'repeat' } } } } },
+    { transform: [{ filter: { field: 'x', gt: 1 } }, { regression: 'y', on: 'x' }], mark: 'line', encoding: { x, y } },
+    { transform: [{ window: [{ op: 'sum', field: 'y', as: 'total' }], frame: [null, 0] }],
+      mark: 'line', encoding: { x, y: { ...y, field: 'total' } } },
+    { transform: [{ density: 'y', as: ['x', 'y'] }], mark: 'area', encoding: { x, y } }
+  ]) {
+    const svg = await renderVegaLite(JSON.stringify({ data, ...chart }));
+    assert.match(svg, /role-mark/, JSON.stringify(chart));
+  }
+});
+
+test('nested panels cannot introduce external sources, arbitrary expressions or excessive work', () => {
+  for (const extra of [
+    { data: { url: 'file:///example.csv' } }, { mark: 'image' }, { on: [{ events: 'click' }] },
+    { transform: [{ regression: 'y', on: [{ events: 'click' }] }] },
+    { transform: [{ filter: 'true' }] }, { transform: [{ calculate: '1', as: 'x' }] },
+    { transform: [{ lookup: 'group', from: { data: { url: 'https://example.org/' } } }] },
+    { config: { style: { cell: { fill: { expr: '1' } } } } },
+    { transform: [{ density: 'x', steps: 1000000 }] },
+    { encoding: { x: { ...x, axis: { labelExpr: 'datum.value' } } } },
+    { transform: [{ fold: Array(80).fill('x') }, { fold: Array(80).fill('x') }] },
+    { layer: Array(25).fill(bars) }
+  ]) assert.throws(() => parseVegaLite(JSON.stringify({ data, hconcat: [bars, { ...bars, ...extra }] })));
 });

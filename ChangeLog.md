@@ -1,5 +1,10 @@
 # ChangeLog
 
+## 1.9.0
+
+- Use the Vega-Lite compiler for static charts with inline data, including arcs, layered and concatenated charts, and statistical transforms.
+- Load the chart worker on demand and stop overlong renders. Keep external data, event handlers and arbitrary expressions disabled.
+
 ## 1.8.3
 
 - Fix preview failures for stepped Vega-Lite lines with configurable markers, grouped series, date formats and bounded tick labels.

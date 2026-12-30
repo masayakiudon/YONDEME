@@ -4,7 +4,7 @@ import type MarkdownIt from 'markdown-it';
 const formats = {
   mermaid: { label: 'Mermaid', render: (source: string) => import('./preview-mermaid.ts').then((m) => m.renderMermaid(source)) },
   wavedrom: { label: 'WaveDrom', render: (source: string) => import('./preview-wavedrom.ts').then((m) => m.renderWaveDrom(source)) },
-  'vega-lite': { label: 'Vega-Lite', render: (source: string, value?: number, onSlider?: (slider: Slider) => void) => import('./preview-vega-lite.ts').then((m) => m.renderVegaLite(source, value, onSlider)) },
+  'vega-lite': { label: 'Vega-Lite', render: (source: string, value?: number, onSlider?: (slider: Slider) => void) => import('./chart-renderer.ts').then((m) => m.renderVegaLite(source, value, onSlider)) },
 };
 
 function isFormat(value: string): value is keyof typeof formats {
