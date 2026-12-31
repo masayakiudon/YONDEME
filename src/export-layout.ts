@@ -1,7 +1,7 @@
 import { paginate, type Band, type Table, type Slice } from './export-pages.ts';
 import type { TextRun } from './export-pdf.ts';
 
-export type Options = { pdf: boolean; visible: boolean; width: number; limit: number; natural: boolean; white: boolean };
+export type Options = { autoWidth: boolean; pdf: boolean; visible: boolean; width: number; limit: number; natural: boolean; white: boolean };
 export type Layout = { root: HTMLElement; scale: number; width: number; pages: Slice[]; runs: TextRun[]; background: string };
 
 // Split text at visual lines, including wrapped Japanese text and preformatted code.
@@ -61,17 +61,19 @@ function measure(root: HTMLElement, scale: number, pdf: boolean) {
 
 export async function plan(view: HTMLElement, opts: Options): Promise<Layout> {
   const { pdf, visible, natural, white } = opts;
-  const width = pdf ? 1569 : opts.width;
+  const matchView = !pdf && opts.autoWidth;
+  const zoom = parseFloat(getComputedStyle(view).zoom) || 1;
+  const width = pdf ? 1569 : matchView ? Math.round(view.clientWidth * zoom) : opts.width;
   const limit = pdf ? 2310 : opts.limit;
-  if (!Number.isInteger(width) || width < 320 || width > 4096) throw Error('幅は320〜4,096pxの整数で指定してください。');
+  if (!Number.isInteger(width) || width < (matchView ? 1 : 320) || width > 4096) throw Error('幅は320〜4,096pxの整数で指定してください。');
   if (!visible && (!Number.isInteger(limit) || limit < 500 || limit > 10000)) throw Error('高さは500〜10,000pxの整数で指定してください。');
   if (!visible && width*limit > 16e6) throw Error('この幅での上限は ' + Math.floor(16e6/width) + 'px です。');
   if (!view.clientWidth) throw Error('プレビューを表示してください。');
   const root = view.cloneNode(true) as HTMLElement;
   root.classList.remove('heading-trail-enabled');
   root.classList.add('export-copy');
-  if (!visible) root.classList.add('export-whole', 'tables-fit');
-  const cssWidth = visible ? view.clientWidth : pdf ? 750 : Math.max(320,Math.min(1200,width/2));
+  if (!visible && !matchView) root.classList.add('export-whole', 'tables-fit');
+  const cssWidth = visible || matchView ? view.clientWidth : pdf ? 750 : Math.max(320,Math.min(1200,width/2));
   const scale = width/cssWidth;
   const background = white ? '#ffffff' : getComputedStyle(view).getPropertyValue('--surface').trim();
   root.style.cssText = 'position:fixed;top:0;left:-20000px;zoom:1;overflow:visible;pointer-events:none;margin:0;box-sizing:border-box;width:' + cssWidth + 'px;height:auto;background:' + background;
@@ -79,7 +81,7 @@ export async function plan(view: HTMLElement, opts: Options): Promise<Layout> {
   root.setAttribute('aria-hidden','true');
   root.inert = true;
   root.querySelectorAll('button,.image-folder-request,.preview-notice,.yomu-chart-slider,.katex-mathml').forEach(n=>n.remove());
-  if (visible) {
+  if (visible || matchView) {
     const cs = getComputedStyle(view);
     root.style.padding = cs.padding;
   }

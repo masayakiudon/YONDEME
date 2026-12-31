@@ -10,6 +10,7 @@
   let prefs:Partial<Options & {zip:boolean}> = {};
   try { prefs = JSON.parse(localStorage.getItem(key) || '{}') ?? {}; } catch {}
   let pdf = !!prefs.pdf;
+  let autoWidth = prefs.autoWidth !== false;
   let width = prefs.width ?? 1600;
   let limit = prefs.limit ?? 3000;
   let natural = prefs.natural !== false;
@@ -21,7 +22,15 @@
   let error = '', status = '', busy = false;
   let serial = 0, timer:ReturnType<typeof setTimeout>;
   let job:AbortController;
-  onMount(()=>dialog.showModal());
+  onMount(()=>{
+    dialog.showModal();
+    const observer = new ResizeObserver(()=> {
+      if (!busy && !pdf && (autoWidth || viewport))
+        schedule({pdf,autoWidth,width,limit,natural,visible:viewport,white:light});
+    });
+    observer.observe(view);
+    return ()=>observer.disconnect();
+  });
   onDestroy(()=>{ serial++; clearTimeout(timer); layout?.root.remove(); job?.abort(); });
   function schedule(options:Options) {
     const current = ++serial;
@@ -37,7 +46,7 @@
       } catch(e) { if (serial === current) error = e instanceof Error ? e.message : '出力の準備に失敗しました。'; }
     },180);
   }
-  $: schedule({ pdf, width, limit, natural, visible:!pdf && viewport, white:pdf || light });
+  $: schedule({ pdf, autoWidth, width, limit, natural, visible:!pdf && viewport, white:pdf || light });
   function cancel() { if (busy) job.abort(); else done(false); }
   async function submit() {
     if (busy || !layout) return;
@@ -47,7 +56,7 @@
     try {
       const ok = await exportFile(layout,base.trim(),pdf,zip,i=>status = '生成中　'+i+' / '+count,job.signal);
       if (ok) {
-        try {localStorage.setItem(key,JSON.stringify({pdf,width,limit,natural,visible:viewport,white:light,zip}));} catch {}
+        try {localStorage.setItem(key,JSON.stringify({pdf,autoWidth,width,limit,natural,visible:viewport,white:light,zip}));} catch {}
         done(true);
       }
     } catch(e) {
@@ -64,7 +73,8 @@
       <label>ファイル名<input required maxlength="120" bind:value={base}/></label>
       {#if !pdf}
         <label>出力範囲<select bind:value={viewport}><option value={false}>文書全体</option><option value={true}>現在の表示範囲</option></select></label>
-        <label>出力幅（px）<input type="number" min="320" max="4096" required bind:value={width}/></label>
+        <label class="check"><input type="checkbox" bind:checked={autoWidth}/>現在の表示幅に合わせる</label>
+        {#if !autoWidth}<label>出力幅（px）<input type="number" min="320" max="4096" required bind:value={width}/></label>{/if}
         {#if !viewport}
           <label>分割高さ（px）<input type="number" min="500" max="10000" required bind:value={limit}/></label>
           <label class="check"><input type="checkbox" bind:checked={natural}/>文字・図表の途中での分割を避ける</label>
@@ -80,7 +90,7 @@
       {:else if error}{error}
       {:else if layout}
         {#if pdf}A4縦 · 全{layout.pages.length}ページ · 白背景
-        {:else}{width} × {Math.max(...layout.pages.map(p=>p.bottom-p.top))} px（最大） · 全{layout.pages.length}枚
+        {:else}{layout.width} × {Math.max(...layout.pages.map(p=>p.bottom-p.top))} px（最大） · 全{layout.pages.length}枚
           <br/>{base}{layout.pages.length>1 ? (zip ? '.zip（連番PNG）' : '_001.png …') : '.png'}
         {/if}
       {:else}出力サイズを計算中…{/if}
