@@ -6,6 +6,12 @@
 
 本文の表示倍率を変更でき、プレビューを「保存」→「エクスポート」からPNG画像やA4のPDFに保存できます。[操作ガイド](docs/user-guide.md)
 
+## 画面イメージ(Mac)
+| ウインドウイメージ | 文書全体の表示例 |
+| --- | --- |
+|![ウインドウ](./docs/images/screenshot_yondeme_v1.10.0_window.png)<br>左カラムに開いている文書一覧、右に文書の内容。この例ではソースとプレビューを左右分割表示していますが、それぞれ単独で表示が可能です|![エクスポート画像](./docs/images/screenshot_yondeme_v1.10.0_document-preview.png)<br>Markdown標準の記法に加え、NOTEやWavedrom,Mermeid,Vega-Lite,LaTeXなどの拡張書式にも一部対応しています。また、コードブロック内は任意のsyntax highlightが可能です|
+
+
 ## インストールと動作環境
 
 | 環境 | 動作環境・入手方法 | 空き容量の目安 |
