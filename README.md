@@ -4,6 +4,8 @@
 
 **[ブラウザで開く](https://masayakiudon.github.io/YONDEME-web/) · [アプリをダウンロード](https://github.com/masayakiudon/YONDEME/releases/latest)**
 
+本文の表示倍率を変更でき、プレビューを「保存」→「エクスポート」からPNG画像やA4のPDFに保存できます。[操作ガイド](docs/user-guide.md)
+
 ## インストールと動作環境
 
 | 環境 | 動作環境・入手方法 | 空き容量の目安 |

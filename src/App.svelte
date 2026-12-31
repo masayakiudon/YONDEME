@@ -176,6 +176,79 @@
   const linkPositions = new Map<string, ReturnType<typeof readPreviewPosition>>();
   const browserLinkRoots = new Map<string, { root: FileSystemDirectoryHandle; parent: string[] }>();
   let savedDocumentId = '';
+  let zoom = 100;
+  let exportView: HTMLElement | undefined;
+  let ExportDialog: typeof import('./ExportDialog.svelte').default | undefined;
+  let preparing = false;
+  let wheelDelta = 0, lastWheel = 0;
+  async function changeZoom(value: number) {
+    const next = Math.min(300, Math.max(50, Math.round(value)));
+    if (!Number.isFinite(next) || next === zoom) return;
+    const positions = [sourceArticle,previewArticle].flatMap(node=>node ? [{node,position:readDocumentPosition(node)}] : []);
+    zoom = next;
+    try { localStorage.setItem('yondeme-zoom', String(zoom)); } catch {}
+    await tick();
+    for (const {node,position} of positions) if (node.isConnected) restoreDocumentPosition(node,position);
+  }
+  function zoomGestures(node: HTMLElement) {
+    let start = 0, initial = zoom;
+    function wheel(e:WheelEvent) {
+      if (!(e.metaKey || e.ctrlKey) || !e.deltaY) return;
+      e.preventDefault();
+      if (e.timeStamp-lastWheel > 200 || Math.sign(wheelDelta)!==Math.sign(e.deltaY)) wheelDelta=0;
+      lastWheel=e.timeStamp;
+      wheelDelta+=e.deltaY*(e.deltaMode ? 40 : 1);
+      if (Math.abs(wheelDelta)>=20) {
+        void changeZoom(zoom-Math.sign(wheelDelta)*10);
+        wheelDelta=0;
+      }
+    }
+    function pinch(e:TouchEvent) {
+      if (e.touches.length!==2) {start=0;return;}
+      if (e.cancelable) e.preventDefault();
+      const [a,b]=e.touches;
+      const distance=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);
+      if (!start) {start=distance;initial=zoom;}
+      else void changeZoom(initial*distance/start);
+    }
+    node.addEventListener('wheel',wheel,{passive:false});
+    const events=['touchstart','touchmove','touchend','touchcancel'] as const;
+    for(const name of events) node.addEventListener(name,pinch,{passive:false});
+    return {destroy(){
+      node.removeEventListener('wheel',wheel);
+      for(const name of events) node.removeEventListener(name,pinch);
+    }};
+  }
+
+  async function beginExport() {
+    saveMenuOpen = false;
+    if (!active || preparing) return;
+    if (previewEdit) { notice='編集を確定してからエクスポートしてください。'; return; }
+    const id = active.id;
+    preparing = true;
+    notice = '出力を準備中…';
+    try {
+      if (!showPreview) await switchMode('preview');
+      const module = await import('./ExportDialog.svelte');
+      const view = previewArticle;
+      if (!view || id !== active?.id) return;
+      const start = Date.now();
+      while (view.querySelector('[data-yomu-diagram]:not([data-yomu-diagram-state]), [data-yomu-diagram-state=loading], [data-yomu-math]:not([data-yomu-math-state]), [data-yomu-math-state=loading], img[data-yomu-image]:not([src])')) {
+        if (!view.isConnected || id!==active?.id) return;
+        if (view.querySelector('.choose-image-folder') || Date.now()-start>15000) {
+          notice='図や画像の読み込みを完了してから、もう一度お試しください。';
+          return;
+        }
+        await new Promise(resolve=>setTimeout(resolve,80));
+      }
+      if (id!==active?.id || !view.isConnected) return;
+      ExportDialog = module.default;
+      exportView = view;
+      notice = '';
+    } catch { notice = 'エクスポートの準備に失敗しました。'; }
+    finally { preparing=false; if (notice==='出力を準備中…') notice=''; }
+  }
+
   let saveMenuOpen = false;
   let savingId: string | null = null;
   let modal: Modal | null = null;
@@ -296,6 +369,8 @@
     try { syntaxDefinitions = restoreSyntax(localStorage.getItem(syntaxStorageKey)); }
     catch { syntaxNotice = '保存した言語定義を読み込めませんでした。'; }
     try {
+      const savedZoom = Number(localStorage.getItem('yondeme-zoom'));
+      if (savedZoom >= 50 && savedZoom <= 300) zoom = savedZoom;
       const storedPalette = localStorage.getItem('yomu-color-palette');
       if (storedPalette && palettes.some((palette) => palette.id === storedPalette)) selectedPaletteId = storedPalette;
       sourceWrap = localStorage.getItem('yomu-source-wrap') === 'true';
@@ -1025,6 +1100,12 @@
   }
 
   function keyboard(event: KeyboardEvent) {
+    if (exportView) return;
+    if (!modal && active && (event.metaKey || event.ctrlKey) && !event.altKey && ['+','=','-','0'].includes(event.key)) {
+      event.preventDefault();
+      void changeZoom(event.key==='0' ? 100 : zoom+(event.key==='-' ? -10 : 10));
+      return;
+    }
     if (event.key === 'Escape' && fileMenu) {
       event.preventDefault();
       dismissFileMenu(true);
@@ -2017,11 +2098,19 @@
             <div class="save-options" role="group" aria-label="保存方法">
               <button type="button" onclick={() => saveDocument(false)}>保存</button>
               <button type="button" onclick={() => saveDocument(true)}>名前をつけて保存</button>
+              <button type="button" disabled={preparing || kind==='text'} onclick={beginExport}>エクスポート…</button>
             </div>
           {/if}
         </div>
       {/if}
       <div class="toolbar-actions">
+        {#if active}
+          <select class="document-zoom" title="表示倍率（⌘ / Ctrl と ＋、−、0）" aria-label="表示倍率" value={zoom} onchange={e=>changeZoom(Number(e.currentTarget.value))}>
+            {#each Array.from(new Set([50,60,70,80,90,100,110,120,125,130,140,150,175,200,250,300,zoom])).sort((a,b)=>a-b) as percent}
+              <option value={percent}>{percent}%</option>
+            {/each}
+          </select>
+        {/if}
         <button type="button" class="search-toggle" bind:this={searchButton} aria-label="文書内を検索" title="文書内を検索" aria-expanded={searchOpen} disabled={!active} onclick={() => searchOpen ? closeSearch() : openSearch()}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg>
         </button>
@@ -2088,13 +2177,13 @@
       <p class="notice" role="status">{translationError}</p>
     {/if}
     {#if active}
-      <div class="document-panes" class:comparing
+      <div class="document-panes" class:comparing use:zoomGestures
         use:syncSplitScroll={{ enabled: comparing, owner: active.id, source: sourceArticle, preview: previewArticle, leading: visibleMode }}>
       {#if showSource}
         <div class="source-pane">
         {#if comparing}<div class="pane-label" aria-hidden="true">Source</div>{/if}
         {#key active.id}
-          <textarea bind:this={sourceArticle} class="source-view" class:source-wrap={sourceWrap} wrap={sourceWrap ? 'soft' : 'off'} value={active.draft.text} aria-label="原文" spellcheck="false"
+          <textarea bind:this={sourceArticle} style:zoom={zoom/100} class="source-view" class:source-wrap={sourceWrap} wrap={sourceWrap ? 'soft' : 'off'} value={active.draft.text} aria-label="原文" spellcheck="false"
             readonly={previewEdit?.id === active.id}
             autocapitalize="off" autocomplete="off" oninput={(event) => editSource(active.id, event.currentTarget.value)}></textarea>
         {/key}
@@ -2131,7 +2220,7 @@
             <strong>{headingText.current}</strong>
           </div>
         {/if}
-        <article bind:this={previewArticle} class:heading-trail-enabled={kind === 'markdown' && headingTrailEnabled}
+        <article bind:this={previewArticle} style:zoom={zoom/100} class:heading-trail-enabled={kind === 'markdown' && headingTrailEnabled}
           class:tables-fit={tableMode === 'fit'} class="document-view markdown-body"
           use:pullRefresh={{ enabled: sessionReady && !sidebarOpen && !settingsOpen && !modal && !refreshingId &&
             previewEdit?.id !== active.id, onPull: (distance) => { pullDistance = distance; }, onRefresh: requestDocumentReload }}
@@ -2190,6 +2279,10 @@
   </div>
 {/if}
 
+{#if exportView && ExportDialog && active}
+  <svelte:component this={ExportDialog} view={exportView} filename={active.name}
+    done={(ok:boolean)=>{exportView=undefined; if(ok) notice='エクスポートしました。';}} />
+{/if}
 {#if modal}
   <dialog class="document-dialog" use:showModal aria-labelledby="document-dialog-title"
     oncancel={(event) => { event.preventDefault(); modal = null; }}>

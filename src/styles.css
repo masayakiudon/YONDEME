@@ -342,3 +342,14 @@ body { min-width: 320px; }
 .properties-fields dt, .properties-caption { color: var(--muted); }
 .properties-fields dd { margin: 0; overflow-wrap: anywhere; }
 .properties-caption { font-size: .75rem; line-height: 1.45; }
+
+.document-zoom { font: inherit; font-size: 13px; color:var(--text); background:var(--surface); border:1px solid var(--line); border-radius:7px; padding:6px 3px; min-height:32px; }
+.toolbar-actions { flex-wrap:wrap; }
+@media(max-width: 1050px) { .toolbar { height:auto; min-height:62px; padding-block:8px; flex-wrap:wrap; gap:7px; } .toolbar-actions { gap:5px; } }
+@media(max-width: 540px) { .document-zoom { font-size:12px; padding:4px 0; } }
+.export-copy.export-whole { padding:24px; }
+.export-whole pre, .export-whole pre code { white-space:pre-wrap; overflow-wrap:anywhere; }
+.export-whole .yomu-diagram-scroll > img { max-width:100%; }
+.export-whole .table-scroll table { width:100%; table-layout:fixed; }
+.export-whole .table-scroll :is(td,th) { white-space:normal; overflow-wrap:anywhere; }
+.export-whole .table-scroll, .export-whole .yomu-diagram-scroll { overflow:visible; }

@@ -63,7 +63,8 @@ type Layout = { count: number; line: (i: number) => number; y: (i: number) => nu
 
 function previewLayout(node: HTMLElement): Layout {
   const inset = Number.parseFloat(getComputedStyle(node).paddingTop) || 0;
-  const top = node.getBoundingClientRect().top + inset - node.scrollTop;
+  const zoom = parseFloat(getComputedStyle(node).zoom) || 1;
+  const top = node.getBoundingClientRect().top / zoom + inset - node.scrollTop;
   const plain = node.querySelector('.plain-preview')?.firstChild;
   if (plain?.nodeType === Node.TEXT_NODE) {
     const starts = lineStarts(plain.textContent ?? '');
@@ -76,7 +77,7 @@ function previewLayout(node: HTMLElement): Layout {
       y(i) {
         range.setStart(plain, starts[i]);
         range.collapse(true);
-        return range.getBoundingClientRect().top - top;
+        return range.getBoundingClientRect().top / zoom - top;
       },
     };
   }
@@ -92,8 +93,8 @@ function previewLayout(node: HTMLElement): Layout {
     count: ordered.length,
     line: (i) => Number(ordered[i].dataset.sourceLine),
     endLine: Number(last?.dataset.sourceEnd ?? lastLine + 1),
-    endY: () => last ? last.getBoundingClientRect().bottom - top : node.scrollHeight,
-    y: (i) => ordered[i].getBoundingClientRect().top - top,
+    endY: () => last ? last.getBoundingClientRect().bottom / zoom - top : node.scrollHeight,
+    y: (i) => ordered[i].getBoundingClientRect().top / zoom - top,
   };
 }
 

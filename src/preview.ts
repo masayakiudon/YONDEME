@@ -9,6 +9,16 @@ import type { SyntaxDefinition } from './syntax-definitions.ts';
 import { isRelativeImageReference } from './local-images.ts';
 
 const parser = new MarkdownIt({ html: false, linkify: true, breaks: false }).use(taskLists, { enabled: false });
+// Permit only an attribute-free line break. Code spans and escapes stay literal.
+type BreakState = { src: string; pos: number; posMax: number; push(type: string, tag: string, nesting: 0): unknown };
+parser.inline.ruler.before('html_inline', 'line_break_tag', (state: BreakState, silent: boolean) => {
+  if (state.src[state.pos] !== '<') return false;
+  const tag = /^<br[ \t]*\/?>/i.exec(state.src.slice(state.pos, state.posMax));
+  if (!tag) return false;
+  if (!silent) state.push('hardbreak', 'br', 0);
+  state.pos += tag[0].length;
+  return true;
+});
 installMarkdownMarkup(parser);
 installPreviewMath(parser);
 installPreviewDiagrams(parser);

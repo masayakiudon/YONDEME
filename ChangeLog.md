@@ -1,5 +1,11 @@
 # ChangeLog
 
+## 1.10.0
+
+- Support plain HTML line breaks in Markdown text and tables. Keep other HTML and code literal.
+- Zoom document panes with the toolbar, keyboard, wheel or pinch gestures.
+- Export the preview as a visible or paginated PNG, a ZIP of numbered images, or a searchable A4 PDF. Load capture tools on demand.
+
 ## 1.9.0
 
 - Use the Vega-Lite compiler for static charts with inline data, including arcs, layered and concatenated charts, and statistical transforms.
